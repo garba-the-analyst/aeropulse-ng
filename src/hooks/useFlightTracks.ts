@@ -7,6 +7,7 @@
  */
 import { useEffect, useState } from "react";
 import type { EngineSnapshot } from "../types/telemetry";
+import { invokeSafe } from "../lib/ipc";
 import { isTauri, listenSafe } from "./useTauriEvent";
 
 export const EVT_SNAPSHOT = "telemetry://snapshot";
@@ -16,27 +17,68 @@ const listeners = new Set<() => void>();
 let started = false;
 
 // ---------------------------------------------------------------------------
-// Data source selection: sim (default) vs live engine.
-// Simulator runs by default so the HUD is never empty; operator switches
-// to Live / Replay / OSINT manually. Persisted per-window via localStorage.
+// Data source selection.
+//   sim      — in-code simulator (default, always available, offline).
+//   recorded — pre-recorded engine output: Rust engine snapshot, i.e. its own
+//              sim + any replay file armed via Load & Play. Needs the Tauri
+//              host; falls back to sim until first engine snapshot arrives.
+//   osint    — live internet OSINT (e.g. Osiris/OpenSky via the engine's
+//              OSINT injector). Same engine channel, but selecting it also
+//              arms the injector; requires internet + Tauri host.
+// Broadcast on telemetry://source so Radar + HUD windows stay in sync.
 // ---------------------------------------------------------------------------
 
-export type TelemetrySource = "sim" | "live";
+export type TelemetrySource = "sim" | "recorded" | "osint" | "live";
+
+export const SOURCE_EVT = "telemetry://source";
 
 const SOURCE_KEY = "ap-telemetry-source";
 
+function normaliseSource(v: string | null): TelemetrySource {
+  if (v === "recorded" || v === "osint" || v === "sim") return v;
+  if (v === "live") return "recorded"; // legacy label
+  return "sim";
+}
+
 function loadSource(): TelemetrySource {
   try {
-    const v = localStorage.getItem(SOURCE_KEY);
-    if (v === "live" || v === "sim") return v;
-  } catch { /* ignore */ }
-  return "sim";
+    return normaliseSource(localStorage.getItem(SOURCE_KEY));
+  } catch { return "sim"; }
 }
 
 let source: TelemetrySource = typeof window !== "undefined" ? loadSource() : "sim";
 let simLatest: EngineSnapshot | null = null;
 let liveLatest: EngineSnapshot | null = null;
 const sourceListeners = new Set<() => void>();
+
+function displayLatest(): EngineSnapshot | null {
+  // STRICT feeds — no cross-bleed:
+  //   sim      → in-code simulator only
+  //   recorded → engine snapshot only (replay files; engine sim disabled)
+  //   osint    → engine snapshot only (OSINT injector; engine sim disabled)
+  // Engine modes show nothing until the first engine snapshot arrives —
+  // never the simulator as a stand-in.
+  if (source === "sim") return simLatest;
+  return liveLatest;
+}
+
+function notifySource(): void {
+  latest = displayLatest();
+  for (const cb of listeners) cb();
+  for (const cb of sourceListeners) cb();
+}
+
+function broadcastSource(next: TelemetrySource): void {
+  // Cross-window: Tauri event (separate webviews) + storage event (browser tabs).
+  void (async () => {
+    try {
+      if (typeof window !== "undefined" && "__TAURI_INTERNALS__" in window) {
+        const { emit } = await import("@tauri-apps/api/event");
+        await emit(SOURCE_EVT, next);
+      }
+    } catch { /* ignore — local switch already applied */ }
+  })();
+}
 
 export function getSource(): TelemetrySource {
   return source;
@@ -46,24 +88,99 @@ export function hasLiveData(): boolean {
   return liveLatest !== null;
 }
 
-export function setSource(next: TelemetrySource): void {
-  source = next;
-  try { localStorage.setItem(SOURCE_KEY, next); } catch { /* ignore */ }
-  latest = next === "live" ? (liveLatest ?? simLatest) : simLatest;
-  for (const cb of listeners) cb();
-  for (const cb of sourceListeners) cb();
+/** True when the active selection is waiting for its feed (engine not yet emitting). */
+export function isWaitingForFeed(): boolean {
+  return source !== "sim" && liveLatest === null;
 }
 
-export function useTelemetrySource(): { source: TelemetrySource; hasLive: boolean } {
+const OSINT_DEFAULT_CFG = {
+  enabled: true,
+  source: "opensky",
+  bbox: [4, 2.5, 14, 15],
+  poll_interval_s: 10,
+} as const;
+
+/**
+ * Arms the backend injectors for a strict feed. Fire-and-forget: every
+ * command is idempotent and failures (browser dev, no replay loaded,
+ * air-gap OSINT build) resolve to null and are ignored — the display
+ * feed switch itself always applies.
+ */
+function applyEngineMode(next: TelemetrySource): void {
+  if (!isTauri()) return;
+  if (next === "sim") {
+    void invokeSafe("sim_set_enabled", { enabled: true });
+    return;
+  }
+  void invokeSafe("sim_set_enabled", { enabled: false });
+  if (next === "recorded") {
+    // Files only: silence OSINT, resume any paused replay (no-op when none).
+    void invokeSafe("osint_set_config", {
+      cfg: { ...OSINT_DEFAULT_CFG, enabled: false },
+    });
+    void invokeSafe("replay_control", { paused: false }).catch(() => null);
+    return;
+  }
+  // osint: internet injector only — pause replay so file tracks can't bleed in.
+  void invokeSafe("replay_control", { paused: true }).catch(() => null);
+  void invokeSafe("osint_set_config", { cfg: { ...OSINT_DEFAULT_CFG } });
+}
+
+export function setSource(next: TelemetrySource): void {
+  source = normaliseSource(next);
+  try { localStorage.setItem(SOURCE_KEY, source); } catch { /* ignore */ }
+  notifySource();
+  broadcastSource(source);
+  applyEngineMode(source);
+}
+
+function applyRemoteSource(next: unknown): void {
+  if (typeof next !== "string") return;
+  const norm = normaliseSource(next);
+  if (norm === source) return;
+  source = norm;
+  try { localStorage.setItem(SOURCE_KEY, source); } catch { /* ignore */ }
+  notifySource();
+}
+
+export function useTelemetrySource(): { source: TelemetrySource; hasLive: boolean; engineBuild: EngineBuild } {
   const [s, setS] = useState<TelemetrySource>(getSource());
   const [hasLive, setHasLive] = useState(hasLiveData());
+  const [build, setBuild] = useState<EngineBuild>(getEngineBuild());
   useEffect(() => {
-    const cb = () => { setS(getSource()); setHasLive(hasLiveData()); };
+    const cb = () => { setS(getSource()); setHasLive(hasLiveData()); setBuild(getEngineBuild()); };
     sourceListeners.add(cb);
     listeners.add(cb);
     return () => { sourceListeners.delete(cb); listeners.delete(cb); };
   }, []);
-  return { source: s, hasLive };
+  return { source: s, hasLive, engineBuild: build };
+}
+
+/** Engine build probe — detects a stale (pre-separation) backend binary. */
+export type EngineBuild = "unknown" | "current" | "legacy";
+
+let engineBuild: EngineBuild = "unknown";
+
+export function getEngineBuild(): EngineBuild {
+  return engineBuild;
+}
+
+function setEngineBuild(next: EngineBuild): void {
+  if (engineBuild === next) return;
+  engineBuild = next;
+  for (const cb of sourceListeners) cb();
+}
+
+export async function probeEngineBuild(): Promise<void> {
+  if (!isTauri()) return; // browser dev: no backend to probe
+  try {
+    const { invoke } = await import("@tauri-apps/api/core");
+    const v: unknown = await invoke("sim_status");
+    setEngineBuild(typeof v === "boolean" ? "current" : "legacy");
+  } catch {
+    // `sim_set_enabled`/`sim_status` don't exist on pre-separation builds.
+    setEngineBuild("legacy");
+  }
 }
 
 export function getSnapshot(): EngineSnapshot | null {
@@ -72,7 +189,7 @@ export function getSnapshot(): EngineSnapshot | null {
 
 function publishSim(next: EngineSnapshot): void {
   simLatest = next;
-  if (source === "sim" || liveLatest === null) {
+  if (source === "sim") {
     latest = next;
     for (const cb of listeners) cb();
   }
@@ -81,7 +198,7 @@ function publishSim(next: EngineSnapshot): void {
 
 function publishLive(next: EngineSnapshot): void {
   liveLatest = next;
-  if (source === "live") {
+  if (source !== "sim") {
     latest = next;
     for (const cb of listeners) cb();
   }
@@ -122,8 +239,15 @@ const DEMO_FLEET: DemoAircraft[] = [
 
 const SITE = { lat: 12.0476, lon: 8.5241 };
 
+// Demo scenario clock: seconds since THIS page/boot loaded — NOT wall-clock
+// epoch. Using Date.now() directly puts tS ≈ 1.7e9 s, which flings every
+// target tens of thousands of degrees away (wrapped pseudo-randomly over
+// the globe), so the radar scope stays empty even at 450 km while the
+// strips look fine. Wall-clock stamps (last_update_ms etc.) still use tMs.
+const T0_MS = Date.now();
+
 function demoSnapshot(tMs: number): EngineSnapshot {
-  const tS = tMs / 1000;
+  const tS = Math.max(0, (tMs - T0_MS) / 1000);
   const tracks = DEMO_FLEET.map((a) => {
     const lat = a.lat + (a.vN * tS) / 111_132;
     const lon = a.lon + (a.vE * tS) / (111_320 * Math.cos((SITE.lat * Math.PI) / 180));
@@ -263,6 +387,12 @@ export async function startTelemetry(): Promise<void> {
   startDemoFeed();
   if (isTauri()) {
     await listenSafe<EngineSnapshot>(EVT_SNAPSHOT, publishLive);
+    await listenSafe<TelemetrySource>(SOURCE_EVT, applyRemoteSource);
+    void probeEngineBuild();
+  } else if (typeof window !== "undefined") {
+    window.addEventListener("storage", (e) => {
+      if (e.key === SOURCE_KEY) applyRemoteSource(e.newValue);
+    });
   }
 }
 

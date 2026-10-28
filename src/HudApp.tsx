@@ -22,9 +22,14 @@ function ReplayOsintBar() {
   const [replayStatus, setReplayStatus] = useState("idle");
   const [osintEnabled, setOsintEnabled] = useState(false);
   const [osintStatus, setOsintStatus] = useState("offline (air-gap default)");
-  const [src, setSrc] = useState<"sim" | "live">(() => {
-    try { return (localStorage.getItem("ap-telemetry-source") as "sim" | "live") || "sim"; } catch { return "sim"; }
+  const [src, setSrc] = useState<"sim" | "recorded" | "osint">(() => {
+    try {
+      const v = localStorage.getItem("ap-telemetry-source");
+      if (v === "recorded" || v === "osint") return v;
+      return "sim";
+    } catch { return "sim"; }
   });
+  const [staleEngine, setStaleEngine] = useState(false);
   const [liveAvail, setLiveAvail] = useState(false);
   const invoke = async (cmd: string, args?: Record<string, unknown>): Promise<unknown> => {
     const { invokeSafe } = await import("./lib/ipc");
@@ -61,16 +66,62 @@ function ReplayOsintBar() {
     setReplaySpeed(s);
     try { const r = await invoke("replay_control", { speed: s }); setReplayStatus(String(r)); } catch (e) { setReplayStatus(String(e)); }
   };
-  const toggleOsint = async () => {
-    const next = !osintEnabled;
-    setOsintEnabled(next);
+  const enableOsint = async (on: boolean) => {
+    setOsintEnabled(on);
     try {
-      const r = await invoke("osint_set_config", { cfg: { enabled: next, source: "opensky", bbox: [4, 2.5, 14, 15], poll_interval_s: 10 } });
+      const r = await invoke("osint_set_config", { cfg: { enabled: on, source: "opensky", bbox: [4, 2.5, 14, 15], poll_interval_s: 10 } });
       setOsintStatus(String(r));
     } catch (e) { setOsintStatus(String(e)); }
   };
+  const toggleOsint = async () => {
+    const next = !osintEnabled;
+    await enableOsint(next);
+    // Keep SOURCE consistent with the injector state.
+    if (next) {
+      const mod = await import("./hooks/useFlightTracks");
+      mod.setSource("osint");
+      setSrc("osint");
+    }
+  };
+  // Keep SOURCE selector in sync (HUD + Radar share localStorage key)
+  // and mirror the backend OSINT truth (mode switches arm/disarm it).
+  useEffect(() => {
+    let alive = true;
+    const poll = async () => {
+      try {
+        const mod = await import("./hooks/useFlightTracks");
+        if (!alive) return;
+        setLiveAvail(mod.hasLiveData());
+        const s = mod.getSource();
+        setSrc(s === "live" ? "recorded" : s);
+        await mod.probeEngineBuild();
+        setStaleEngine(mod.getEngineBuild() === "legacy");
+        const { invokeSafe } = await import("./lib/ipc");
+        const cfg = await invokeSafe<{ enabled: boolean }>("osint_status");
+        if (cfg && typeof cfg.enabled === "boolean") setOsintEnabled(cfg.enabled);
+      } catch { /* ignore */ }
+    };
+    void poll();
+    const t = setInterval(poll, 1000);
+    return () => { alive = false; clearInterval(t); };
+  }, []);
+  const switchSource = async (next: "sim" | "recorded" | "osint") => {
+    const mod = await import("./hooks/useFlightTracks");
+    mod.setSource(next);
+    setSrc(next);
+    if (next === "osint" && !osintEnabled) {
+      await enableOsint(true);
+    }
+  };
   return (
     <div style={{ display: "flex", gap: "8px", alignItems: "center", padding: "6px 12px", background: "var(--ap-panel)", borderBottom: "1px solid var(--ap-border)", flexWrap: "wrap" }}>
+      <span style={{ fontFamily: "var(--ap-font-mono)", fontSize: "10px", color: "var(--ap-text-dim)", letterSpacing: "0.06em" }}>SOURCE</span>
+      <select value={src} onChange={e => void switchSource(e.target.value as "sim" | "recorded" | "osint")} title="Simulator (coded) by default · Pre-recorded = engine replay files · Live OSINT needs internet" style={{ fontSize: "11px", padding: "4px 6px", borderColor: src === "sim" ? "var(--ap-success)" : undefined }}>
+        <option value="sim">Simulator (coded) — default {liveAvail ? "(engine ready)" : "(engine warming…)"}</option>
+        <option value="recorded">Pre-recorded {liveAvail ? "(engine connected)" : "(engine waiting… load a file)"}</option>
+        <option value="osint">Live OSINT — internet {osintEnabled ? "(online)" : "(click to go online)"}</option>
+      </select>
+      <span style={{ width: "1px", height: "16px", background: "var(--ap-border)", margin: "0 4px" }} />
       <span style={{ fontFamily: "var(--ap-font-mono)", fontSize: "10px", color: "var(--ap-text-dim)", letterSpacing: "0.06em" }}>REPLAY</span>
       <select value={replayPath} onChange={e => setReplayPath(e.target.value)} style={{ fontSize: "11px", padding: "4px 6px" }}>
         <option value="datasources/acas.csv.gz">acas.csv.gz (DF17 raw + pos — real-time)</option>
@@ -90,7 +141,12 @@ function ReplayOsintBar() {
       <span style={{ fontFamily: "var(--ap-font-mono)", fontSize: "10px", color: "var(--ap-text-dim)", letterSpacing: "0.06em" }}>OSINT (air-gap: off)</span>
       <button onClick={toggleOsint} style={{ fontSize: "11px", padding: "4px 8px", background: osintEnabled ? "var(--ap-accent-soft)" : undefined }}>{osintEnabled ? "Online" : "Offline"}</button>
       <span style={{ fontSize: "10px", color: "var(--ap-text-dim)", maxWidth: "220px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{osintStatus}</span>
-      <span style={{ fontSize: "9px", color: "var(--ap-text-faint)", marginLeft: "auto" }}>Simulator parallel • RTL-SDR capture separate</span>
+      {staleEngine && (
+        <span title="Engine predates source separation — restart scripts/desktop.sh to rebuild" style={{ fontSize: "10px", fontWeight: 700, color: "#fff", background: "rgba(229,72,77,0.35)", border: "1px solid var(--ap-critical)", borderRadius: "4px", padding: "4px 8px" }}>
+          OLD ENGINE — RESTART desktop.sh
+        </span>
+      )}
+      <span style={{ fontSize: "9px", color: "var(--ap-text-faint)", marginLeft: "auto" }}>Simulator default • Pre-recorded via Load & Play • Live OSINT needs internet</span>
     </div>
   );
 }

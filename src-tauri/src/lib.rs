@@ -21,6 +21,8 @@ use {
     hardware::replay::{OsintConfig, SharedReplay},
     std::sync::{Arc, Mutex},
 };
+#[cfg(feature = "tauri-host")]
+use commands::sim_cmd::{default_sim_enabled, SharedSimEnabled};
 
 /// Boots the desktop host: dual-window workspace, IPC handlers and the
 /// 60 Hz surveillance runtime.
@@ -32,6 +34,7 @@ pub fn run() {
     let replay: SharedReplay = Arc::new(Mutex::new(None));
     let osint_cfg = Arc::new(Mutex::new(OsintConfig::default()));
     let osint_cache = Arc::new(Mutex::new(Vec::new()));
+    let sim_enabled: SharedSimEnabled = default_sim_enabled();
 
     // Spawn OSINT poller
     {
@@ -46,12 +49,14 @@ pub fn run() {
         .manage(replay.clone())
         .manage(osint_cfg.clone())
         .manage(osint_cache.clone())
+        .manage(sim_enabled.clone())
         .setup({
             let engine = engine.clone();
             let replay = replay.clone();
             let osint_cache = osint_cache.clone();
+            let sim_enabled = sim_enabled.clone();
             move |app| {
-                runtime::start(app.handle().clone(), engine.clone(), replay.clone(), osint_cache.clone());
+                runtime::start(app.handle().clone(), engine.clone(), replay.clone(), osint_cache.clone(), sim_enabled.clone());
                 Ok(())
             }
         })
@@ -71,6 +76,8 @@ pub fn run() {
             commands::replay_cmd::replay_load,
             commands::replay_cmd::replay_control,
             commands::replay_cmd::replay_status,
+            commands::sim_cmd::sim_set_enabled,
+            commands::sim_cmd::sim_status,
             commands::osint_cmd::osint_set_config,
             commands::osint_cmd::osint_status,
         ])

@@ -48,7 +48,7 @@ body,
 #hud-root {
   height: 100vh;
   display: grid;
-  grid-template-rows: 48px 36px 1fr;
+  grid-template-rows: 48px 36px auto 1fr;
   overflow: hidden;
 }
 .hud-root.single {
@@ -252,7 +252,7 @@ input:focus-visible {
 
 .hud-root {
   display: grid;
-  grid-template-rows: 48px 36px 1fr;
+  grid-template-rows: 48px 36px auto 1fr;
   height: 100vh;
   overflow: hidden;
 }
@@ -779,7 +779,7 @@ input:focus-visible {
 /* Compact workstation: single-column flow, all sections visible and scrollable */
 @media (max-width: 1400px), (max-height: 850px) {
   #hud-root {
-    grid-template-rows: 48px 36px 1fr;
+    grid-template-rows: 48px 36px auto 1fr;
   }
 
   .hud-body {
