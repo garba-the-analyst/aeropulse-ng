@@ -30,3 +30,4 @@ data/real/
 Thumbs.db
 .idea/
 .vscode/
+.~lock.*#
