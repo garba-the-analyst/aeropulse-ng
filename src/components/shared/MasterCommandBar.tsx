@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { useTelemetry } from "../../hooks/useFlightTracks";
 import { invokeSafe } from "../../lib/ipc";
 import { RANGE_OPTIONS_KM } from "../../lib/units";
+import { notify } from "../../lib/notify";
+import logo from "../../assets/aeropulse-logo-white.png";
 
 function zulu(d: Date): string {
   return d.toISOString().slice(11, 19) + "Z";
@@ -38,9 +40,11 @@ export default function MasterCommandBar({ rangeKm, onRangeChange, showEmergency
     if (armed) {
       setArmedUntil(0);
       await invokeSafe("cancel_emergency_override", {});
+      notify({ level: "info", title: "Emergency override cancelled", key: "emg" });
       return;
     }
     setArmedUntil(Date.now() + 30_000);
+    notify({ level: "critical", title: "Emergency override ACTIVE", message: "30 s timer running — press again to cancel.", key: "emg" });
     await invokeSafe("trigger_emergency_override", { durationS: 30 });
   }
 
@@ -53,11 +57,12 @@ export default function MasterCommandBar({ rangeKm, onRangeChange, showEmergency
 
   return (
     <div className="command-bar">
-      <div className="product-id">
-        AeroPulse-NG <span className="sub">Air Surveillance System</span>
+      <div className="product-id" data-tour="brand">
+        <img className="brand-logo" src={logo} alt="AeroPulse" draggable={false} />
+        <span className="sub">NG · Air Surveillance System</span>
       </div>
 
-      <div className="status-cluster">
+      <div className="status-cluster" data-tour="subsystems">
         {hw.map((h) => (
           <span className="chip" key={h.channel_id}>
             <span className={`dot ${h.online ? "ok" : "down"}`} />
@@ -77,6 +82,7 @@ export default function MasterCommandBar({ rangeKm, onRangeChange, showEmergency
       <div className="status-cluster">
         <select
           aria-label="Display range"
+          data-tour="range"
           value={rangeKm}
           onChange={(e) => onRangeChange(Number(e.target.value))}
         >
@@ -87,7 +93,7 @@ export default function MasterCommandBar({ rangeKm, onRangeChange, showEmergency
           ))}
         </select>
 
-        <div className="clock-block">
+        <div className="clock-block" data-tour="clock">
           <div className="zulu">{zulu(now)}</div>
           <div className="wat">{wat(now)}</div>
         </div>
@@ -95,6 +101,7 @@ export default function MasterCommandBar({ rangeKm, onRangeChange, showEmergency
         {showEmergency && (
           <button
             className={`emergency-btn ${armed ? "armed" : ""}`}
+            data-tour="emergency"
             onClick={() => void fireEmergency()}
           >
             {armed ? "Emergency Active" : "Declare Emergency"}
