@@ -1,12 +1,20 @@
 //! Headless surveillance console — runs the complete Rust engine against
 //! the synthetic RF feed and renders the tactical picture as ANSI text.
 //!
-//! Usage:  cargo run --no-default-features --bin aeropulse-headless
-//! Keys are not read; press Ctrl-C to exit.
+//! Usage:
+//!   cargo run --no-default-features --bin aeropulse-headless
+//!   cargo run --no-default-features --bin aeropulse-headless -- \
+//!       --source tcp://127.0.0.1:30002 --format avr [--duration 60]
+//!
+//! With `--source` the console consumes a live `dump1090`/`readsb` stream
+//! (AVR on :30002, BEAST on :30005) instead of the built-in simulator.
+//! Keys are not read; press Ctrl-C to exit (or use --duration SECONDS).
 
 use std::{thread, time::Duration};
 
 use aeropulse_ng::engine::{EngineConfig, SurveillanceEngine};
+use aeropulse_ng::hardware::frame_stream::FrameFormat;
+use aeropulse_ng::hardware::live_feed::{frames_to_events, LiveConfig, LiveFeed};
 use aeropulse_ng::hardware::simulator::{Simulator, SimulatorConfig};
 use aeropulse_ng::models::{AlertState, TrackClass};
 
@@ -30,22 +38,89 @@ fn class_color(class: TrackClass, alert: AlertState) -> &'static str {
     }
 }
 
+struct Args {
+    source: Option<String>,
+    format: FrameFormat,
+    duration_s: Option<u64>,
+}
+
+fn parse_args() -> Result<Args, String> {
+    let mut a = Args { source: None, format: FrameFormat::Avr, duration_s: None };
+    let mut it = std::env::args().skip(1);
+    while let Some(k) = it.next() {
+        let mut val = |name: &str| it.next().ok_or_else(|| format!("{name} needs a value"));
+        match k.as_str() {
+            "--source" => a.source = Some(LiveConfig::parse_addr(&val("--source")?)?),
+            "--format" => {
+                let v = val("--format")?;
+                a.format = FrameFormat::parse(&v).ok_or_else(|| format!("unknown format '{v}' (avr|beast)"))?;
+            }
+            "--duration" => a.duration_s = Some(val("--duration")?.parse().map_err(|_| "invalid --duration".to_string())?),
+            "-h" | "--help" => return Err("usage: aeropulse-headless [--source tcp://host:port] [--format avr|beast] [--duration SECONDS]".into()),
+            other => return Err(format!("unknown argument '{other}'")),
+        }
+    }
+    Ok(a)
+}
+
+fn wall_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
 fn main() {
+    let args = match parse_args() {
+        Ok(a) => a,
+        Err(e) => {
+            eprintln!("{e}");
+            std::process::exit(2);
+        }
+    };
+    let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build().expect("tokio runtime");
+    let mut live: Option<LiveFeed> = args.source.as_ref().map(|addr| {
+        let _g = rt.enter();
+        LiveFeed::start(LiveConfig::new(addr.clone(), args.format))
+    });
+
     let mut engine = SurveillanceEngine::new(EngineConfig::default());
     let mut sim = Simulator::new(SimulatorConfig::default());
-    let mut sim_ms: u64 = 1_700_000_000_000;
+    let mut sim_ms: u64 = if live.is_some() { wall_ms() } else { 1_700_000_000_000 };
     let start = std::time::Instant::now();
 
     println!("{CLEAR}");
 
     loop {
-        let events = sim.tick(0.25, sim_ms);
+        if let Some(d) = args.duration_s {
+            if start.elapsed().as_secs() >= d {
+                if let Some(f) = live.take() {
+                    let st = f.stats();
+                    rt.block_on(f.stop());
+                    println!("link: frames={} malformed={} dropped={} connects={}", st.frames, st.malformed, st.dropped_backpressure, st.connects);
+                }
+                return;
+            }
+        }
+        let events = match live.as_mut() {
+            // Real receiver: engine time is wall time (frames are "now").
+            Some(feed) => {
+                sim_ms = wall_ms();
+                frames_to_events(feed.drain(20_000))
+            }
+            None => {
+                let ev = sim.tick(0.25, sim_ms);
+                ev
+            }
+        };
         engine.ingest(&events, sim_ms);
         let snap = engine.tick(sim_ms);
-        sim_ms += 250;
+        if live.is_none() {
+            sim_ms += 250;
+        }
 
-        // Refresh the console four times per simulated second.
-        if sim_ms % 1000 < 250 {
+        // Refresh the console four times per second of engine time.
+        if live.is_some() || sim_ms % 1000 < 250 {
             let mut out = String::from(CLEAR);
             let elapsed = start.elapsed().as_secs_f64();
 
@@ -53,6 +128,18 @@ fn main() {
                 "{BOLD}AeroPulse-NG v2.4 — HEADLESS SURVEILLANCE CONSOLE{RESET} {DIM}(realtime {:.0}s · DNKN sector){RESET}\n",
                 elapsed
             ));
+            if let Some(feed) = live.as_ref() {
+                let st = feed.stats();
+                out.push_str(&format!(
+                    "{DIM}SOURCE {} · link {} · frames {} · malformed {} · dropped {} · reconnects {}{RESET}\n",
+                    args.source.as_deref().unwrap_or("-"),
+                    if st.connected { "UP" } else { "DOWN (retrying)" },
+                    st.frames,
+                    st.malformed,
+                    st.dropped_backpressure,
+                    st.connects.saturating_sub(1)
+                ));
+            }
             out.push_str(&format!(
                 "{DIM}──────────────────────────────────────────────────────────────────────────────{RESET}\n"
             ));

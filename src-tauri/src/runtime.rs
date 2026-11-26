@@ -47,6 +47,11 @@ pub fn start(
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_millis() as u64)
             .unwrap_or(0);
+        // Engine time follows the monotonic wall clock. Previously it advanced a
+        // fixed 16 ms per tick (60 Hz is 16.67 ms), running ~4 % slow and
+        // drifting further from real UTC — fatal for real-time receiver frames
+        // and replay pacing.
+        let t_start = std::time::Instant::now();
         let mut sim_ms = t0_ms;
         let mut last_db_push_ms = t0_ms;
 
@@ -96,7 +101,7 @@ pub fn start(
                     // Drain replay/OSINT wired to engine now_ms (deterministic, not Instant::now())
                     let replay_samples = crate::commands::replay_cmd::drain_replay_at(&replay, sim_ms);
                     let osint_samples = crate::commands::osint_cmd::drain_osint(&osint_cache);
-                    sim_ms = sim_ms.saturating_add(1000/60);
+                    sim_ms = t0_ms.saturating_add(t_start.elapsed().as_millis() as u64);
 
                     let snapshot = {
                         let mut e = match engine.lock() { Ok(g)=>g, Err(p)=>p.into_inner() };

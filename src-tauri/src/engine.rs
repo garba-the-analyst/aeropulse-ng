@@ -54,6 +54,12 @@ pub struct EngineConfig {
     pub geofence_period_s: f64,
     /// Leader-line lookahead for display vectors.
     pub leader_lookahead_s: f64,
+    /// Upper bound on simultaneously tracked aircraft. ADS-B is unauthenticated:
+    /// without a cap, a stream of CRC-valid frames with random ICAOs grows the
+    /// track table (and the STCA/R-tree work) without limit.
+    pub max_tracks: usize,
+    /// Upper bound on queued, not-yet-fused ingest events between ticks.
+    pub max_pending_events: usize,
 }
 
 impl Default for EngineConfig {
@@ -69,6 +75,8 @@ impl Default for EngineConfig {
             anomaly_period_s: 1.0,
             geofence_period_s: 0.5,
             leader_lookahead_s: 120.0,
+            max_tracks: 2_000,
+            max_pending_events: 200_000,
         }
     }
 }
@@ -135,6 +143,8 @@ pub struct SurveillanceEngine {
     hardware: Vec<HardwareStatus>,
     icao_cache: crate::hardware::mode_s_decoder::IcaoCache,
     last_stca: Vec<STCAAlert>,
+    dropped_events: u64,
+    rejected_tracks: u64,
 }
 
 impl SurveillanceEngine {
@@ -180,6 +190,8 @@ impl SurveillanceEngine {
             tx,
             last_snapshot: empty,
             pending: Vec::with_capacity(64),
+            dropped_events: 0,
+            rejected_tracks: 0,
             tick_count: 0,
             last_tick_ms: 0,
             ekf_latency_us: 0.0,
@@ -275,7 +287,31 @@ impl SurveillanceEngine {
 
     pub fn ingest(&mut self, events: &[IngestEvent], now_ms: u64) {
         for ev in events {
+            if self.pending.len() >= self.cfg.max_pending_events {
+                self.dropped_events += 1;
+                continue;
+            }
             self.pending.push((ev.clone(), now_ms));
+        }
+    }
+
+    /// Events discarded because the pending queue was full (overload indicator).
+    pub fn dropped_events(&self) -> u64 {
+        self.dropped_events
+    }
+
+    /// New aircraft refused because `max_tracks` was reached.
+    pub fn rejected_tracks(&self) -> u64 {
+        self.rejected_tracks
+    }
+
+    /// True when a *new* track may be created; counts the refusal otherwise.
+    fn admit_track(&mut self, key: &str) -> bool {
+        if self.tracks.contains_key(key) || self.tracks.len() < self.cfg.max_tracks {
+            true
+        } else {
+            self.rejected_tracks += 1;
+            false
         }
     }
 
@@ -318,6 +354,9 @@ impl SurveillanceEngine {
             }
         );
 
+        if !self.admit_track(&icao_key) {
+            return;
+        }
         let ts = self.tracks.entry(icao_key.clone()).or_insert_with(|| TrackState::new(now_ms));
         ts.messages_seen += 1;
 
@@ -453,6 +492,9 @@ DecodedMessage::GroundRelay { message, .. } => {
     pub fn ingest_replay(&mut self, samples: Vec<crate::hardware::replay::ReplaySample>, now_ms: u64) {
         for s in samples {
             let icao_key = s.icao24.to_uppercase();
+            if !self.admit_track(&icao_key) {
+                continue;
+            }
             let ts = self.tracks.entry(icao_key.clone()).or_insert_with(|| {
                 let mut t = TrackState::new(now_ms);
                 t.callsign = s.callsign.clone();
@@ -1003,5 +1045,66 @@ mod tests {
             "too many on/off transitions {} (strobe bug)",
             transitions
         );
+    }
+
+    // ---- overload protection -------------------------------------------------
+
+    fn replay_sample(icao: &str) -> crate::hardware::replay::ReplaySample {
+        crate::hardware::replay::ReplaySample {
+            icao24: icao.into(),
+            callsign: String::new(),
+            latitude: 9.0,
+            longitude: 7.0,
+            altitude_ft: 30_000.0,
+            ground_speed_kt: 400.0,
+            course_deg: 90.0,
+            squawk: "1200".into(),
+            timestamp_ms: 0,
+        }
+    }
+
+    #[test]
+    fn track_table_is_capped_and_known_tracks_still_update() {
+        let mut cfg = EngineConfig::default();
+        cfg.max_tracks = 3;
+        let mut e = SurveillanceEngine::new(cfg);
+        let t = 1_700_000_000_000;
+        e.ingest_replay((0..10).map(|i| replay_sample(&format!("AA{:04X}", i))).collect(), t);
+        assert_eq!(e.tracks.len(), 3);
+        assert_eq!(e.rejected_tracks(), 7);
+        // an existing aircraft is not "new": it must keep updating at the cap
+        e.ingest_replay(vec![replay_sample("AA0000")], t + 1000);
+        assert_eq!(e.rejected_tracks(), 7);
+        assert_eq!(e.tracks.len(), 3);
+    }
+
+    #[test]
+    fn pending_queue_is_bounded_and_counts_drops() {
+        let mut cfg = EngineConfig::default();
+        cfg.max_pending_events = 5;
+        let mut e = SurveillanceEngine::new(cfg);
+        let evs: Vec<IngestEvent> = (0..12).map(|_| IngestEvent::Raw1090Frame(vec![0; 14])).collect();
+        e.ingest(&evs, 1_700_000_000_000);
+        assert_eq!(e.pending.len(), 5);
+        assert_eq!(e.dropped_events(), 7);
+        // draining frees capacity again
+        e.tick(1_700_000_000_016);
+        e.ingest(&evs[..3], 1_700_000_000_032);
+        assert_eq!(e.dropped_events(), 7);
+    }
+
+    #[test]
+    fn garbage_frames_never_create_tracks() {
+        let mut e = SurveillanceEngine::new(EngineConfig::default());
+        let evs = vec![
+            IngestEvent::Raw1090Frame(vec![]),
+            IngestEvent::Raw1090Frame(vec![0xFF; 3]),
+            IngestEvent::Raw1090Frame(vec![0xFF; 14]),
+            IngestEvent::Raw1090Frame(vec![0x00; 14]),
+            IngestEvent::Raw1090Frame(vec![0x8D; 14]),
+        ];
+        e.ingest(&evs, 1_700_000_000_000);
+        let snap = e.tick(1_700_000_000_016);
+        assert!(snap.tracks.is_empty());
     }
 }
