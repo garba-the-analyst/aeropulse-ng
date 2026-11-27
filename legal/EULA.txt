@@ -1,0 +1,69 @@
+AEROPULSE-NG END-USER LICENCE AGREEMENT AND TERMS OF USE
+Version 1.0 (DRAFT - requires legal review before public distribution)
+Software version: 2.4.0
+
+IMPORTANT: Read this agreement before installing or using AeroPulse-NG
+("the Software"). By installing or using the Software you agree to these terms.
+If you do not agree, do not install or use it.
+
+1. LICENSOR
+The Software is developed by BOLTE [registered company name, CAC registration
+number and address to be inserted] ("BOLTE", "we", "us").
+
+2. LICENCE GRANT
+Subject to these terms, BOLTE grants you a limited, non-exclusive,
+non-transferable, revocable licence to install and use the Software for your
+own internal evaluation or operational use. The Software is proprietary. All
+rights not expressly granted are reserved (see the LICENSE file).
+
+3. RESTRICTIONS
+You must not: (a) copy, modify, sell, sublicense or distribute the Software
+except as BOLTE permits in writing; (b) reverse engineer or decompile the
+Software except where the law allows it despite this restriction; (c) remove
+notices; (d) use the Software to break any law.
+
+4. LAWFUL USE OF RADIO RECEPTION
+The Software is passive: it receives and decodes signals and does not
+transmit. You are responsible for complying with all laws and licences that
+apply to radio reception, to the use of airspace-surveillance information, and
+to exporting or sharing such information in your country, including those of
+the Nigerian Communications Commission, the Nigerian Civil Aviation Authority
+and any other competent authority.
+
+5. NOT A CERTIFIED SAFETY SYSTEM
+The Software is evaluation-stage. It is NOT certified for air-traffic control,
+collision avoidance or any safety-of-life use and must not be relied on as the
+sole source of airspace information or for any decision where an error could
+cause injury, death or property damage. Alerts may be late, missing or wrong.
+ADS-B data is unauthenticated and can be wrong or falsified.
+
+6. THIRD-PARTY AND OPEN-SOURCE COMPONENTS
+The Software uses third-party open-source components under their own licences.
+Their licence terms apply to those components.
+
+7. DATA
+The Software runs on your computer. See the Privacy Policy for what data it
+handles and when it contacts the internet.
+
+8. NO WARRANTY
+TO THE MAXIMUM EXTENT PERMITTED BY LAW, THE SOFTWARE IS PROVIDED "AS IS"
+WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING FITNESS FOR A
+PARTICULAR PURPOSE, ACCURACY AND NON-INFRINGEMENT.
+
+9. LIMITATION OF LIABILITY
+TO THE MAXIMUM EXTENT PERMITTED BY LAW, BOLTE IS NOT LIABLE FOR ANY INDIRECT,
+INCIDENTAL OR CONSEQUENTIAL LOSS, OR FOR ANY LOSS ARISING FROM RELIANCE ON THE
+SOFTWARE'S OUTPUT. NOTHING IN THIS AGREEMENT EXCLUDES LIABILITY THAT CANNOT BE
+EXCLUDED BY LAW.
+
+10. TERMINATION
+This licence ends automatically if you breach it. On termination you must stop
+using and delete the Software.
+
+11. GOVERNING LAW
+These terms are governed by the laws of the Federal Republic of Nigeria
+[confirm with counsel], and the courts of [jurisdiction to be inserted] have
+jurisdiction.
+
+12. CONTACT
+[support email and address to be inserted]
