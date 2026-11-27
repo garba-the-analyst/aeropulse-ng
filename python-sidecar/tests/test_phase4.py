@@ -7,7 +7,8 @@ import pathlib
 import subprocess
 import sys
 import time
-import select
+import queue
+import threading
 
 import duckdb
 import pytest
@@ -223,17 +224,42 @@ class TestSchemaMigration:
 
 
 class TestMalformedDoesNotCrash:
+    @staticmethod
+    def _line_queue(proc):
+        """Portable line reader: a daemon thread pushes stdout lines into a queue.
+
+        select() only works on sockets on Windows, so it cannot be used on pipes
+        (WinError 10038). A reader thread behaves the same on every platform.
+        """
+        q = getattr(proc, "_line_q", None)
+        if q is None:
+            q = queue.Queue()
+
+            def pump():
+                try:
+                    for line in proc.stdout:
+                        q.put(line)
+                except Exception:
+                    pass
+                q.put(None)  # EOF marker
+
+            threading.Thread(target=pump, daemon=True).start()
+            proc._line_q = q
+        return q
+
     def _read_frame(self, proc, timeout_s=2.0):
-        """Read single NDJSON frame from stdout with timeout via select."""
+        """Read single NDJSON frame from stdout with a timeout."""
+        q = self._line_queue(proc)
         end = time.time() + timeout_s
         while time.time() < end:
-            if proc.poll() is not None:
-                return None
-            rlist, _, _ = select.select([proc.stdout], [], [], 0.2)
-            if not rlist:
+            try:
+                line = q.get(timeout=0.2)
+            except queue.Empty:
+                if proc.poll() is not None and q.empty():
+                    return None
                 continue
-            line = proc.stdout.readline()
-            if not line:
+            if line is None:
+                q.put(None)  # keep EOF visible to later reads
                 return None
             line = line.strip()
             if not line:
