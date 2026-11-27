@@ -56,11 +56,6 @@
     "category": "Utility",
     "shortDescription": "Offline airspace surveillance and conflict-alerting workstation",
     "longDescription": "AeroPulse-NG decodes 1090 MHz Mode S / ADS-B traffic from a receiver, tracks aircraft, and raises short-term conflict alerts in an operator console. Passive receive-only; runs locally.",
-    "windows": {
-      "nsis": {
-        "license": "../legal/EULA.txt"
-      }
-    },
     "linux": {
       "deb": {
         "depends": [
