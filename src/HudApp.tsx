@@ -151,6 +151,66 @@ function ReplayOsintBar() {
   );
 }
 
+type Pane = { x: number; y: number; w: number; h: number; z: number };
+const LAYOUT_KEY = "ap-hud-layout-v2";
+
+/**
+ * Importance-weighted default layout. Columns and row weights reflect how much
+ * space each panel's information deserves: the traffic list and alerts are the
+ * primary working surfaces, aircraft detail and weather are secondary, system
+ * health and audio are supporting.
+ */
+function layoutFor(bw: number, bh: number): Record<string, Pane> {
+  const GAP = 12;
+  const MIN_H = 280;
+  type Col = { weight: number; rows: [string, number][] };
+  let cols: Col[];
+  if (bw >= 1400) {
+    cols = [
+      { weight: 0.40, rows: [["strips", 0.64], ["alerts", 0.36]] },
+      { weight: 0.30, rows: [["detail", 0.46], ["system", 0.54]] },
+      { weight: 0.30, rows: [["weather", 0.50], ["comms", 0.50]] },
+    ];
+  } else if (bw >= 900) {
+    cols = [
+      { weight: 0.56, rows: [["strips", 0.6], ["alerts", 0.4]] },
+      { weight: 0.44, rows: [["detail", 0.3], ["weather", 0.28], ["system", 0.24], ["comms", 0.18]] },
+    ];
+  } else {
+    cols = [{ weight: 1, rows: [["strips", 0.24], ["alerts", 0.14], ["detail", 0.18], ["weather", 0.16], ["system", 0.16], ["comms", 0.12]] }];
+  }
+  const usableW = bw - GAP * (cols.length + 1);
+  const out: Record<string, Pane> = {};
+  let x = GAP;
+  let z = 1;
+  const totalH = Math.max(bh, cols.length === 1 ? 1900 : 760);
+  for (const c of cols) {
+    const w = Math.max(320, Math.floor(usableW * c.weight));
+    let y = GAP;
+    const usableH = totalH - GAP * (c.rows.length + 1);
+    for (const [id, rw] of c.rows) {
+      const h = Math.max(MIN_H, Math.floor(usableH * rw));
+      out[id] = { x, y, w, h, z: z++ };
+      y += h + GAP;
+    }
+    x += w + GAP;
+  }
+  return out;
+}
+
+function loadSavedLayout(ids: string[]): Record<string, Pane> | null {
+  try {
+    const raw = localStorage.getItem(LAYOUT_KEY);
+    if (!raw) return null;
+    const v = JSON.parse(raw) as Record<string, Pane>;
+    for (const id of ids) {
+      const p = v[id];
+      if (!p || ![p.x, p.y, p.w, p.h].every(n => Number.isFinite(n)) || p.w < 200 || p.h < 150) return null;
+    }
+    return v;
+  } catch { return null; }
+}
+
 export default function HudApp() {
   const validSections = ["strips","detail","weather","alerts","comms","system"];
   const getHashPanel = () => {
@@ -251,6 +311,7 @@ export default function HudApp() {
     const cur = panes[id];
     if (!cur) return;
     bringToFront(id);
+    customRef.current = true;
     const sx = cur.x, sy = cur.y, startX = e.clientX, startY = e.clientY;
     (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
     const onMove = (ev: PointerEvent) => {
@@ -276,6 +337,7 @@ export default function HudApp() {
     const cur = panes[id];
     if (!cur) return;
     bringToFront(id);
+    customRef.current = true;
     const sw = cur.w, sh = cur.h, sx = e.clientX, sy = e.clientY;
     (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
     const onMove = (ev: PointerEvent) => {
@@ -283,8 +345,8 @@ export default function HudApp() {
         const c = prev[id]; if (!c) return prev;
         let nw = sw + ev.clientX - sx;
         let nh = sh + ev.clientY - sy;
-        nw = Math.max(300, Math.min(nw, 900));
-        nh = Math.max(260, Math.min(nh, 850));
+        nw = Math.max(300, Math.min(nw, 1600));
+        nh = Math.max(220, Math.min(nh, 1400));
         return { ...prev, [id]: { ...c, w: nw, h: nh } };
       });
     };
@@ -321,35 +383,38 @@ export default function HudApp() {
     }
   }, [isPopOut]);
 
-  // Initialize independent tiled panes — evenly fill window width
+  // Initialise panes: saved user layout if present, else the importance-weighted default.
+  const customRef = useRef(false);
+  const retile = useCallback((forceDefault: boolean) => {
+    const body = hudBodyRef.current;
+    const bwRaw = body ? body.clientWidth : 0;
+    const bw = bwRaw > 200 ? bwRaw : Math.max(900, window.innerWidth - 24);
+    // Height actually visible below the header bars (the body itself may be taller).
+    const top = body ? body.getBoundingClientRect().top : 180;
+    const bh = Math.max(700, window.innerHeight - Math.max(top, 0) - 4);
+    if (bw < 100) return;
+    const saved = forceDefault ? null : loadSavedLayout(validSections);
+    if (saved) customRef.current = true;
+    setPanes(saved ?? layoutFor(bw, bh));
+    setZTick(validSections.length + 10);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   useEffect(() => {
     if (isPopOut) return;
-    const GAP = 12;
-    const tile = () => {
-      const body = hudBodyRef.current;
-      // body may be 0 on first paint — fallback to viewport
-      const bwRaw = body ? body.clientWidth : 0;
-      const bw = bwRaw > 200 ? bwRaw : Math.max(900, window.innerWidth - 24);
-      if (bw < 100) return;
-      const cols = bw > 1400 ? 3 : bw > 900 ? 2 : 1;
-      const colW = Math.max(360, Math.floor((bw - GAP * (cols + 1)) / cols));
-      const rowH = 380;
-      setPanes(() => {
-        const init: Record<string, { x: number; y: number; w: number; h: number; z: number }> = {};
-        validSections.forEach((id, i) => {
-          const col = i % cols;
-          const row = Math.floor(i / cols);
-          init[id] = { x: GAP + col * (colW + GAP), y: GAP + row * (rowH + GAP), w: colW, h: rowH, z: i + 1 };
-        });
-        return init;
-      });
-      setZTick(validSections.length + 10);
-    };
-    tile();
-    // Re-tile once after layout stabilizes (body gets correct width after grid→free switch)
-    const t = setTimeout(tile, 120);
+    retile(false);
+    // Re-run once after layout stabilises (body width is final after the grid→free switch).
+    const t = setTimeout(() => { if (!customRef.current) retile(false); }, 120);
     return () => clearTimeout(t);
-  }, [isPopOut]);
+  }, [isPopOut, retile]);
+  useEffect(() => {
+    if (isPopOut || !customRef.current || Object.keys(panes).length === 0) return;
+    try { localStorage.setItem(LAYOUT_KEY, JSON.stringify(panes)); } catch { /* ignore */ }
+  }, [panes, isPopOut]);
+  const resetLayout = useCallback(() => {
+    customRef.current = false;
+    try { localStorage.removeItem(LAYOUT_KEY); } catch { /* ignore */ }
+    retile(true);
+  }, [retile]);
 
   const sectionsMap: Record<string, [string, React.ReactNode]> = {
     strips: ["Flight Strips", <FlightStripTable selectedIcao={selected} onSelect={handleSelect} />],
@@ -392,6 +457,7 @@ export default function HudApp() {
               {label}
             </button>
           ))}
+          <button onClick={resetLayout} title="Restore the default importance-based panel layout" style={{ marginLeft: "auto" }}>Reset layout</button>
         </nav>
       )}
       {!isSinglePanel && (
