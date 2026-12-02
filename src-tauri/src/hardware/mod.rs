@@ -1,6 +1,7 @@
 //! SDR ingestion & signal decoding subsystem.
 
 pub mod acars_decoder;
+pub mod devices;
 pub mod feeds;
 pub mod frame_stream;
 pub mod live_feed;

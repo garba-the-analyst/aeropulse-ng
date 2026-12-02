@@ -13,6 +13,18 @@
 | Ctrl/⌘ + K | Open the command palette |
 | M, F, ? | Other single-key shortcuts; the command palette lists what each does |
 
+## Devices & connections
+
+Open **Devices** (button, `D`, or Ctrl/Cmd+K → Devices) to see a schematic of the workstation and everything
+attached to it: each USB device with its link (speed, bus/port), receivers with their channel role
+(SDR-1 ADS-B, SDR-2 ACARS, SDR-3 VHF guard), the antennas feeding each receiver, and microphones/headphones.
+Every connect/disconnect raises a notification ("<device> was connected / disconnected") and a log entry.
+
+- Antennas are passive and cannot be detected; **declare** them on the page. Their link shows
+  *Receiving N msg/s* when the receiver is producing data, *No signal* when it is up but silent.
+- Audio device names appear after you press **Identify audio devices** and allow access.
+- **Demo devices** shows a clearly labelled simulated inventory for presentations.
+
 ## Alerts
 - Critical conflicts show a toast that stays until you acknowledge it. All alerts are kept in the alert log (status bar).
 - Alerts predict loss of 5 NM horizontal / 1,000 ft vertical separation within 120 seconds. They are an aid, not a certified safety system.

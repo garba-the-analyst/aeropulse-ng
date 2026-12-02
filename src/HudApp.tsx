@@ -1,3 +1,5 @@
+import DevicesPanel from "./components/shared/DevicesPanel";
+import { useDevices } from "./lib/devices";
 import { useState, useCallback, useEffect, useRef } from "react";
 import MasterCommandBar from "./components/shared/MasterCommandBar";
 import FlightStripTable from "./components/hud/FlightStripTable";
@@ -384,6 +386,9 @@ export default function HudApp() {
   }, [isPopOut]);
 
   // Initialise panes: saved user layout if present, else the importance-weighted default.
+  const [devicesOpen, setDevicesOpen] = useState(false);
+  const devs = useDevices();
+  const devicesLost = devs.devices.filter((d) => d.state === "disconnected").length;
   const customRef = useRef(false);
   const retile = useCallback((forceDefault: boolean) => {
     const body = hudBodyRef.current;
@@ -457,7 +462,8 @@ export default function HudApp() {
               {label}
             </button>
           ))}
-          <button onClick={resetLayout} title="Restore the default importance-based panel layout" style={{ marginLeft: "auto" }}>Reset layout</button>
+          <button onClick={() => setDevicesOpen(true)} style={{ marginLeft: "auto" }} title="Connected devices and how they are wired (receivers, antennas, audio)">Devices{devicesLost > 0 ? ` (${devicesLost} lost)` : ""}</button>
+          <button onClick={resetLayout} title="Restore the default importance-based panel layout" >Reset layout</button>
         </nav>
       )}
       {!isSinglePanel && (
@@ -502,6 +508,7 @@ export default function HudApp() {
           );
         })}
       </div>
+      <DevicesPanel open={devicesOpen} onClose={() => setDevicesOpen(false)} />
     </div>
   );
 }

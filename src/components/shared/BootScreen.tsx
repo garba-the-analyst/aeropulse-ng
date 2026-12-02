@@ -5,7 +5,7 @@
  *   trail, blips that light up when the sweep passes) that reacts to the
  *   pointer: a crosshair reports live bearing/range of the cursor.
  * - The AeroPulse wordmark is revealed with a left-to-right scan wipe and an
- *   orbiting marker, matching the arc-and-aircraft in the logo.
+ *   launch animation (LogoSplash): the aircraft flies through the wordmark and settles on the A.
  * - The status lines are real where the UI can know the truth (engine link,
  *   weather sidecar) and honest module-load steps otherwise. The screen waits
  *   for the first engine snapshot but never longer than MAX_WAIT_MS, so a
@@ -13,11 +13,12 @@
  * - Click / Enter / Space / Esc skips. prefers-reduced-motion shortens it.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
-import logo from "../../assets/aeropulse-logo-white.png";
+import LogoSplash, { SPLASH_MS } from "./LogoSplash";
 import pkg from "../../../package.json";
 import { useTelemetry } from "../../hooks/useFlightTracks";
 
-const MIN_MS = 3600;
+/** Hold the boot screen until the launch animation has finished and settled. */
+const MIN_MS = SPLASH_MS + 900;
 const MAX_WAIT_MS = 7000;
 
 type StepState = "pending" | "run" | "ok" | "warn";
@@ -269,13 +270,7 @@ export default function BootScreen({ onDone }: Props) {
 
       <div className="boot-center">
         <div className="boot-logo-wrap">
-          <svg className="boot-orbit" viewBox="0 0 520 120" aria-hidden>
-            <ellipse cx="260" cy="60" rx="250" ry="50" />
-            <circle r="3.5">
-              <animateMotion dur={`${4.2 * (reduced ? 4 : 1)}s`} repeatCount="indefinite" path="M10,60 a250,50 0 1,0 500,0 a250,50 0 1,0 -500,0" />
-            </circle>
-          </svg>
-          <img className="boot-logo" src={logo} alt="AeroPulse" draggable={false} />
+          <LogoSplash className="boot-logo" />
         </div>
         <div className="boot-tag">Air Surveillance &amp; Tactical Awareness</div>
 

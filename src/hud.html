@@ -6,9 +6,17 @@
     <link rel="icon" type="image/png" href="/favicon.png" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <title>AeroPulse-NG :: Operations & Weather HUD</title>
+    <style>
+      /* Instant splash: painted before any JS loads, so there is never a blank window. React replaces it. */
+      html,body{margin:0;background:#070B10}
+      #pre-splash{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#070B10;z-index:0;
+        font:600 54px/1 system-ui,"Segoe UI",sans-serif;letter-spacing:.16em;color:rgba(234,244,255,.14)}
+      #hud-root:not(:empty)~#pre-splash{display:none}
+    </style>
   </head>
   <body>
     <div id="hud-root"></div>
+    <div id="pre-splash" aria-hidden="true">AEROPULSE</div>
     <script type="module" src="./hud-main.tsx"></script>
   </body>
 </html>

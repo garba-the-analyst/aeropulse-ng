@@ -35,6 +35,7 @@ pub fn run() {
     let osint_cfg = Arc::new(Mutex::new(OsintConfig::default()));
     let osint_cache = Arc::new(Mutex::new(Vec::new()));
     let sim_enabled: SharedSimEnabled = default_sim_enabled();
+    let devices: commands::device_cmd::SharedDevices = Arc::new(Mutex::new(hardware::devices::DeviceTracker::new()));
 
     // Spawn OSINT poller
     {
@@ -50,12 +51,15 @@ pub fn run() {
         .manage(osint_cfg.clone())
         .manage(osint_cache.clone())
         .manage(sim_enabled.clone())
+        .manage(devices.clone())
         .setup({
             let engine = engine.clone();
             let replay = replay.clone();
             let osint_cache = osint_cache.clone();
             let sim_enabled = sim_enabled.clone();
+            let devices = devices.clone();
             move |app| {
+                tauri::async_runtime::spawn(commands::device_cmd::device_poller(app.handle().clone(), devices.clone()));
                 runtime::start(app.handle().clone(), engine.clone(), replay.clone(), osint_cache.clone(), sim_enabled.clone());
                 Ok(())
             }
@@ -80,6 +84,7 @@ pub fn run() {
             commands::sim_cmd::sim_status,
             commands::osint_cmd::osint_set_config,
             commands::osint_cmd::osint_status,
+            commands::device_cmd::devices_snapshot,
         ])
         .run(tauri::generate_context!())
         .expect("AeroPulse-NG runtime terminated unexpectedly");

@@ -1,6 +1,6 @@
 [package]
 name = "aeropulse-ng"
-version = "2.4.0"
+version = "2.5.0"
 description = "AeroPulse-NG Tactical Radar & Airspace Surveillance Engine"
 authors = ["Garba"]
 edition = "2021"
@@ -30,6 +30,8 @@ csv = "1.3"
 flate2 = "1.0"
 reqwest = { version = "0.12", features = ["json", "rustls-tls"], optional = true }
 tauri-plugin-dialog = { version = "2", optional = true }
+# Cross-platform USB enumeration for the device inventory (pure Rust, no libusb).
+nusb = "0.1"
 
 [profile.release]
 opt-level = 3

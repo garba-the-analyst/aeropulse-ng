@@ -1,6 +1,6 @@
 {
   "name": "aeropulse-ng",
-  "version": "2.4.0",
+  "version": "2.5.0",
   "type": "module",
   "private": true,
   "description": "AeroPulse-NG Tactical Radar & Airspace Surveillance Engine",

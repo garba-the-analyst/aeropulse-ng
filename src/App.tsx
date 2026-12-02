@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Crosshair, ExternalLink, Maximize2, Ruler } from "lucide-react";
+import { Cable, Crosshair, ExternalLink, Maximize2, Ruler } from "lucide-react";
 import MasterCommandBar from "./components/shared/MasterCommandBar";
 import RadarCanvas, { SITE } from "./components/radar/RadarCanvas";
 import InterceptPanel from "./components/defense/InterceptPanel";
@@ -7,6 +7,8 @@ import BootScreen from "./components/shared/BootScreen";
 import Toaster from "./components/shared/Toaster";
 import StatusBar from "./components/shared/StatusBar";
 import CommandPalette, { type Command } from "./components/shared/CommandPalette";
+import DevicesPanel from "./components/shared/DevicesPanel";
+import { useDevices } from "./lib/devices";
 import { PanelSkeleton, useSkeletonGate } from "./components/shared/Skeleton";
 import { useTelemetry, useTelemetrySource, setSource } from "./hooks/useFlightTracks";
 import { RANGE_OPTIONS_KM } from "./lib/units";
@@ -37,6 +39,9 @@ function isTypingTarget(t: EventTarget | null): boolean {
 export default function App() {
   const [booted, setBooted] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [devicesOpen, setDevicesOpen] = useState(false);
+  const devs = useDevices();
+  const devicesLost = devs.devices.filter((d) => d.state === "disconnected").length;
   const [rangeKm, setRangeKm] = useState(300);
   const [tool, setTool] = useState<Tool>("none");
   const snap = useTelemetry(2);
@@ -150,6 +155,7 @@ export default function App() {
       { id: "fit", group: "Tools", label: "Fit scope to all tracks", shortcut: "F", run: fitAllTracks },
       { id: "measure", group: "Tools", label: "Toggle measure distance", shortcut: "M", run: toggleRuler },
       { id: "hud", group: "Windows", label: "Open Operations Display", run: () => void openOpsHud() },
+      { id: "devices", group: "Windows", label: "Devices & connections (schematic)", shortcut: "D", run: () => setDevicesOpen(true) },
       { id: "tour", group: "Help", label: "Start guided walkthrough", shortcut: "?", run: runTour },
     );
     return list;
@@ -168,6 +174,7 @@ export default function App() {
       const k = e.key.toLowerCase();
       if (k === "m") toggleRuler();
       else if (k === "f") fitAllTracks();
+      else if (k === "d") setDevicesOpen((v) => !v);
       else if (e.key === "?") runTour();
       else if (e.key === "Escape" && tool === "ruler") setTool("none");
     };
@@ -219,6 +226,9 @@ export default function App() {
             title="Measure distance and bearing between points — click to set start, move to measure, double-click to clear (M)"
           >
             <Ruler size={13} aria-hidden /> {tool === "ruler" ? "Measuring — Click Again" : "Measure Distance"}
+          </button>
+          <button onClick={() => setDevicesOpen(true)} data-tour="devices" title="Connected devices and how they are wired: receivers, antennas, audio (D)" className={devicesLost > 0 ? "pill-warn" : ""}>
+            <Cable size={13} aria-hidden /> Devices{devicesLost > 0 ? ` (${devicesLost} lost)` : ""}
           </button>
           <button onClick={() => void openOpsHud()} title="Open operations display in new window">
             <ExternalLink size={13} aria-hidden /> Operations Display
@@ -277,6 +287,7 @@ export default function App() {
       />
 
       <Toaster />
+      <DevicesPanel open={devicesOpen} onClose={() => setDevicesOpen(false)} />
       <CommandPalette open={paletteOpen} commands={commands} onClose={() => setPaletteOpen(false)} />
       {!booted && <BootScreen onDone={handleBootDone} />}
     </div>
