@@ -41,6 +41,12 @@ pub fn run() {
     let sources: SharedSourceManager = source_manager::new_shared();
     let feed_status: SharedFeedStatus = Arc::new(Mutex::new(FeedStatus::default()));
     let health = commands::health_cmd::new_shared();
+    // Journal directory: AEROPULSE_JOURNAL_DIR, else ./aeropulse-journal. Set AEROPULSE_JOURNAL_DIR=off to disable.
+    let recorder = layers::bridge::new_shared_recorder(match std::env::var("AEROPULSE_JOURNAL_DIR").as_deref() {
+        Ok("off") => None,
+        Ok(d) => Some(d.into()),
+        Err(_) => Some("aeropulse-journal".into()),
+    });
     let positioning = positioning::link::new_shared();
     if let Ok(path) = std::env::var("AEROPULSE_NODE_PORT") {
         let hub = positioning.clone();
@@ -72,9 +78,11 @@ pub fn run() {
             let osint_cache = osint_cache.clone();
             let sources = sources.clone();
             let devices = devices.clone();
+            let health = health.clone();
+            let recorder = recorder.clone();
             move |app| {
                 tauri::async_runtime::spawn(commands::device_cmd::device_poller(app.handle().clone(), devices.clone()));
-                runtime::start(app.handle().clone(), engine.clone(), replay.clone(), osint_cache.clone(), sources.clone());
+                runtime::start(app.handle().clone(), engine.clone(), replay.clone(), osint_cache.clone(), sources.clone(), health.clone(), recorder.clone());
                 Ok(())
             }
         })

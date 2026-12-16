@@ -1,6 +1,20 @@
-# ESP32 sensor node (specification — firmware NOT yet written or built)
+# ESP32 sensor node
 
-Status: **spec only.** The Pi-side protocol, decoder and tests exist (`src-tauri/src/positioning/node_proto.rs`, `link.rs`); no firmware has been compiled or flashed, and no wiring here has been tested on real hardware. Verify part numbers, voltages and pinouts against datasheets before ordering or wiring.
+## Status (16 Dec 2026)
+| Part | Status |
+|---|---|
+| `node-core/` — framing, NMEA validation, IMU scaling, schedule, the whole application loop behind a `Board` trait | **Built; 11 host tests pass**, plus 2 cross-checks in `src-tauri/tests/node_firmware_crosscheck.rs` proving every frame is **byte-identical** to the Pi's encoder and decodes on the Pi |
+| `node-esp32/` — ESP32-S3 binding (UART, PPS, USB, timers) | **Written but UNVERIFIED**: never compiled (no ESP toolchain here), never flashed. Expect to fix esp-hal API details on first build |
+| IMU/magnetometer driver | **Not written** — the sensor part is not chosen. Until then the node reports `imu_ok = false` in every heartbeat, so the Pi never trusts a compass that is not there |
+| Hardware watchdog | Policy is tested (fed only when the loop progresses, even if the host stalls); enabling the MWDT is a `TODO(first build)` |
+| Wiring/BOM below | Proposed only; no hardware tested |
+
+Run the tested part: `cd node-core && cargo test` and, from `src-tauri`, `cargo test --no-default-features --test node_firmware_crosscheck`.
+First hardware build: install the ESP toolchain (`espup`), then `cd node-esp32 && cargo +esp build --release --target xtensa-esp32s3-none-elf`; flash with `espflash`.
+
+Note: the heartbeat payload is 9 bytes (the last is reserved, zero); flags are bit0 gnss, bit1 imu, bit2 pps, and each flag is raised only while that source has produced data recently.
+
+Verify part numbers, voltages and pinouts against datasheets before ordering or wiring.
 
 ## Job
 Read a GNSS receiver and a magnetometer/IMU, and stream framed messages to the Pi. No networking, no Wi-Fi/BT (disabled), no logic beyond sampling and framing — the Pi decides everything.

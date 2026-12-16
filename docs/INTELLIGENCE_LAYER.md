@@ -13,5 +13,8 @@
 ## Analytics and training export (Python)
 `python-sidecar/intelligence/` independently re-verifies the chain (a Python implementation checked against a journal written by the Rust code), loads it into DuckDB, and exports Parquet for training/analytics. Exports are **hardware-only by default**; mixing sources must be requested explicitly. Simulation exports carry an `aeropulse_export` marker, and the Recorded-feed loader refuses them, so AeroPulse can't replay its own output as if it were external recorded traffic.
 
+## Runtime integration (built)
+The engine loop records, through `layers/bridge.rs`: measured track samples (max one per aircraft per second; dead-reckoned/coasting positions are not recorded as observations), each new conflict alert once, and feed-source switches — all tagged with the active feed's provenance. Journal write failures never reach the radar loop; they show as Intelligence-layer health. Directory: `AEROPULSE_JOURNAL_DIR` (default `./aeropulse-journal`; `off` disables). Sealed segments are pruned to a 2 GB budget. **Note:** with the default settings simulated data is also journaled (labelled `sim`) — exports exclude it unless asked.
+
 ## Not yet done
-Runtime integration (the live engine does not write to the journal yet), audio storage for voice communications, retention/encryption-at-rest policy, and mesh sharing of intelligence.
+Audio storage for voice communications, retention/encryption-at-rest policy, and mesh sharing of intelligence.

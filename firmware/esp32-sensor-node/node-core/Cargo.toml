@@ -1,0 +1,11 @@
+[package]
+name = "aeropulse-node-core"
+version = "0.1.0"
+edition = "2021"
+description = "Hardware-independent core of the AeroPulse-NG ESP32 sensor node: framing, NMEA line assembly, IMU scaling, scheduling. no_std, no alloc."
+license = "MIT"
+
+[dependencies]
+
+[features]
+default = []

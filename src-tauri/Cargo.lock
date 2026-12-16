@@ -12,6 +12,7 @@ checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 name = "aeropulse-ng"
 version = "2.5.0"
 dependencies = [
+ "aeropulse-node-core",
  "anyhow",
  "csv",
  "flate2",
@@ -26,6 +27,10 @@ dependencies = [
  "thiserror 2.0.20",
  "tokio",
 ]
+
+[[package]]
+name = "aeropulse-node-core"
+version = "0.1.0"
 
 [[package]]
 name = "aho-corasick"

@@ -22,6 +22,7 @@ from .rag import KnowledgeBase, Passage
 MAX_MODEL_PARAMS_B = 3.0
 _FORBIDDEN = re.compile(r"\b(cleared|clearance granted|you must|you are instructed|taxi to|hold short|line up|expedite|cleared to|land now|go around now)\b", re.I)
 _NUM = re.compile(r"\d+(?:\.\d+)?")
+_CITE_TAG = re.compile(r"\[[^\]\s]+#\d+\]")  # passage-id tags such as [SYN-1#1] are references, not claims
 
 
 def numbers_in(text: str) -> set[str]:
@@ -33,7 +34,7 @@ class GuardrailViolation(ValueError):
 
 
 def validate(adv: dict, facts: dict[str, str], kb: KnowledgeBase) -> None:
-    text = " ".join([adv["headline"], adv["rationale"], *adv["suggested_actions"]])
+    text = _CITE_TAG.sub("", " ".join([adv["headline"], adv["rationale"], *adv["suggested_actions"]]))
     if _FORBIDDEN.search(text):
         raise GuardrailViolation("clearance/instruction language")
     allowed = numbers_in(" ".join(facts.values()))

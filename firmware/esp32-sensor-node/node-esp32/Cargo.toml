@@ -1,0 +1,21 @@
+[package]
+name = "aeropulse-node-esp32"
+version = "0.1.0"
+edition = "2021"
+description = "ESP32-S3 binding for the AeroPulse-NG sensor node. UNVERIFIED: not compiled or flashed (see README)."
+license = "MIT"
+publish = false
+
+# Build with the esp toolchain (espup), not the host toolchain:
+#   cargo +esp build --release --target xtensa-esp32s3-none-elf
+# Pin exact versions after the first successful build; the esp-hal API changes between releases.
+[dependencies]
+aeropulse-node-core = { path = "../node-core" }
+esp-hal = { version = "1", features = ["esp32s3", "unstable"] }
+esp-backtrace = { version = "0.17", features = ["esp32s3", "panic-handler", "println"] }
+
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+panic = "abort"

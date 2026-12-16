@@ -2,20 +2,12 @@
 //! directly (positioning, feed source, engine liveness), then evaluates the whole registry.
 //! Components nobody reports on stay Unknown/NotImplemented and therefore never look healthy.
 
-use std::sync::{Arc, Mutex};
-
 use tauri::State;
 
-use crate::layers::health::{register_default_inventory, Health, HealthEvent, HealthRegistry, LayerHealth, LayerId};
+use crate::layers::health::{HealthEvent, LayerHealth, LayerId};
 use crate::positioning::link::SharedPositioning;
 
-pub type SharedHealth = Arc<Mutex<HealthRegistry>>;
-
-pub fn new_shared() -> SharedHealth {
-    let mut r = HealthRegistry::new();
-    register_default_inventory(&mut r);
-    Arc::new(Mutex::new(r))
-}
+pub use crate::layers::bridge::{new_shared_health as new_shared, SharedHealth};
 
 fn now_ms() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
@@ -39,6 +31,3 @@ pub fn get_layer_health(health: State<'_, SharedHealth>, pos: State<'_, SharedPo
     let events = r.drain_events();
     Ok(HealthReport { layers, events })
 }
-
-#[allow(dead_code)]
-fn _assert_health_used(_: Health) {}

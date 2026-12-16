@@ -89,3 +89,11 @@ def test_governor_degrades_fast_recovers_slow():
     for _ in range(2):
         assert g.update(CALM) == gov.EXTRACTIVE
     assert g.update(CALM) == gov.REDUCED
+
+
+def test_extractive_citation_tags_never_trip_the_number_guardrail():
+    k = KnowledgeBase()
+    k.add_document("DOC-9", "Synthetic rule gamma: the controller reviews every conflict alert and separation prediction promptly.", authority=1, version="t")
+    for i in range(5):
+        a = Advisor(k).advise({"id": f"z{i}", "kind": "conflict", "facts": {"pair": "A/B"}}, CALM)
+        assert a["mode"] == "extractive"

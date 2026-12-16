@@ -14,6 +14,9 @@ and `python-sidecar/pyproject.toml`; run `bash scripts/check-versions.sh` before
 - **Mesh protocol scaffold**: authenticated, replay-protected envelope and egress/ingress policy; no radio chosen.
 - **Feed separation**: exactly one active source (hardware / simulated / OSINT test / recorded), mandatory banners, epoch-gated ingestion. OSINT providers adsb.fi (default), airplanes.live, adsb.lol, OpenSky; needs `osint-live` build and lab acknowledgement. Recorded feed accepts external files only.
 - **GPS and compass positioning**: WGS-84 geometry, NMEA, tilt-compensated compass, station position averaging, ESP32 node protocol and serial reader, IPC commands, health. ESP32 firmware is specification only.
+- Engine integration: runtime records tracks/alerts/feed switches to the journal and reports component health every second.
+- ESP32 node firmware core (`firmware/esp32-sensor-node/node-core`, host-tested, byte-identical to the Pi decoder); ESP32-S3 binding written but unverified; no IMU driver yet.
+- AI backend for llama.cpp and a Pi 5 benchmark tool (not yet run on a Pi).
 - UI: feed banner in System Status; OSINT configuration sends `lab_ack`.
 
 ### Changed

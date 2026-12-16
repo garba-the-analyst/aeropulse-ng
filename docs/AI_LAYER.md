@@ -9,7 +9,9 @@
 | Retrieval store (SQLite FTS5, BM25, authority weighting, evidence gate, citations) | `python-sidecar/ai/rag.py` | Built, tested (synthetic documents only) |
 | Resource governor (FULL → REDUCED → EXTRACTIVE → OFF, with hysteresis) | `python-sidecar/ai/governor.py` | Built, tested with injected samples; not yet measured on a Pi 5 |
 | Advisor (facts + evidence → guard-railed advisory; deterministic fallback) | `python-sidecar/ai/advisor.py` | Built, tested with stub models |
-| Real model backend (llama.cpp server), systemd unit, fine-tuning pipeline | — | **Not built** |
+| llama.cpp server backend (JSON-schema constrained output) | `python-sidecar/ai/backends.py` | Built; tested against a fake server only — never run against a real model |
+| Pi 5 benchmark tool (tokens/s, latency, peak RAM, temperature, throttle flags, % of model outputs accepted by the guardrails) | `python-sidecar/ai/bench.py` | Built; tested against a fake server. **No Raspberry Pi 5 benchmark has been run — there is no Pi here. Run it on the Pi (instructions in the file header).** |
+| systemd unit, fine-tuning pipeline | — | **Not built** |
 | Verified knowledge base (real regulations/SOPs) | — | **Not built** — must be supplied and version-controlled by BOLTE/authority; no regulation text is fabricated |
 
 ## Hard rules (enforced in code, in both Python and Rust)
@@ -27,6 +29,9 @@ Approach: small model + LoRA fine-tune for the advisory format and domain vocabu
 
 ## Resource management (Raspberry Pi 5)
 Governor inputs: `MemAvailable`, SoC temperature, load per core. Degrades immediately, recovers one step at a time after sustained calm. Production unit file should set `MemoryMax`, `CPUQuota`, `Nice` so the AI can never starve the radar process.
+
+## Bug found and fixed while building the benchmark
+The deterministic fallback answer quoted passage ids such as `[DOC-1#1]`; the number guardrail read the `1` as an invented number and could reject the fallback itself. Citation tags are now excluded from the number check and a regression test covers it.
 
 ## Honest limits
 The AI has not been evaluated on real operational data. Before any operational use it needs a golden-set evaluation against the verified knowledge base, reviewed by qualified ATC/engineering staff.

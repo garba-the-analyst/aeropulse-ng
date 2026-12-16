@@ -15,6 +15,7 @@
 //! and [`sha256`] (dependency-free hashing/HMAC).
 
 pub mod ai;
+pub mod bridge;
 pub mod drones;
 pub mod health;
 pub mod integrity;

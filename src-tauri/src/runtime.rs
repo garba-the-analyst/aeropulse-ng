@@ -26,6 +26,8 @@ pub fn start(
     replay: SharedReplay,
     osint_cache: SharedOsintCache,
     sources: SharedSourceManager,
+    health: crate::layers::bridge::SharedHealth,
+    recorder: crate::layers::bridge::SharedRecorder,
 ) {
     tauri::async_runtime::spawn(async move {
         let mut sim = Simulator::new(SimulatorConfig::default());
@@ -54,6 +56,7 @@ pub fn start(
         let t_start = std::time::Instant::now();
         let mut sim_ms = t0_ms;
         let mut last_db_push_ms = t0_ms;
+        let mut last_health_ms = 0u64;
 
         let mut ticker = tokio::time::interval(Duration::from_secs_f64(1.0 / 60.0));
         ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -122,6 +125,19 @@ pub fn start(
 
                     if let Err(e) = app.emit(EVT_SNAPSHOT, &*snapshot) {
                         eprintln!("[runtime] emit failed: {e}");
+                    }
+
+                    // Journal + health: never allowed to stall or panic the radar loop.
+                    {
+                        let mut rec = match recorder.lock() { Ok(g) => g, Err(p) => p.into_inner() };
+                        rec.record(&snapshot, active, sim_ms);
+                        if sim_ms.saturating_sub(last_health_ms) >= 1_000 {
+                            last_health_ms = sim_ms;
+                            rec.flush();
+                            if let Ok(mut h) = health.lock() {
+                                crate::layers::bridge::report_engine_health(&mut h, &snapshot, active, &rec, sim_ms);
+                            }
+                        }
                     }
 
                     if sim_ms.saturating_sub(last_db_push_ms) >= 2_000 {
