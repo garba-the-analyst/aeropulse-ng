@@ -1,7 +1,7 @@
 # AeroPulse-NG Privacy Policy
 
 **Version 1.0 — DRAFT, requires legal review (including Nigeria Data Protection Act 2023 obligations) before public distribution.**
-**Software version:** 2.4.0 · **Controller:** BOLTE [registered name, address, contact email to be inserted]
+**Software version:** 2.5.0 · **Controller:** BOLTE [registered name, address, contact email to be inserted]
 
 ## 1. Summary
 

@@ -176,6 +176,12 @@ pub struct EngineStatus {
     pub duckdb_writes_per_sec: f64,
     pub sidecar_online: bool,
     pub updated_ms: u64,
+    /// Active traffic source code: hw | sim | osint | rec (see `hardware::source_manager`).
+    #[serde(default)]
+    pub feed_source: String,
+    /// Text the UI must display permanently for non-live sources.
+    #[serde(default)]
+    pub feed_banner: Option<String>,
 }
 
 /// FFT magnitude bins for the live spectrum analyzer plot.

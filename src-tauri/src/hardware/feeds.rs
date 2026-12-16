@@ -11,6 +11,7 @@
 use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard};
 
+use crate::hardware::source_manager::{self, FeedSource, SharedSourceManager, SwitchContext, Switched};
 use crate::hardware::replay::{
     read_any, OsintConfig, ReplayController, ReplaySample, SharedReplay,
 };
@@ -75,6 +76,51 @@ pub fn store_osint_samples(cache: &SharedOsintCache, samples: Vec<ReplaySample>)
     *lock(cache) = samples;
 }
 
+// ---- source orchestration -----------------------------------------------------
+
+/// Last OSINT poll outcome, for the status line and health registry.
+#[derive(Debug, Clone, Default, serde::Serialize)]
+pub struct FeedStatus {
+    pub osint_last: Option<String>,
+    pub osint_attribution: Option<String>,
+    pub osint_consecutive_failures: u32,
+}
+pub type SharedFeedStatus = Arc<Mutex<FeedStatus>>;
+
+/// Switches the active traffic source. Caller must clear the engine and OSINT
+/// cache when `flush_engine` is set (see `commands`).
+pub fn request_switch(mgr: &SharedSourceManager, to: FeedSource, ctx: SwitchContext) -> Result<Switched, String> {
+    source_manager::lock(mgr).switch(to, ctx).map_err(|e| e.to_string())
+}
+
+pub fn osint_switch_ctx(cfg: &OsintConfig) -> SwitchContext {
+    SwitchContext {
+        hardware_available: true,
+        osint_compiled: cfg!(feature = "osint-live"),
+        osint_lab_ack: cfg.lab_ack,
+        recorded_loaded: true,
+    }
+}
+
+/// Context for switches initiated by the legacy per-feed commands. "Hardware" here means
+/// "no synthetic data": with no receiver attached the picture is simply empty, which is truthful.
+pub fn legacy_ctx(recorded_loaded: bool) -> SwitchContext {
+    SwitchContext { hardware_available: true, osint_compiled: cfg!(feature = "osint-live"), osint_lab_ack: false, recorded_loaded }
+}
+
+pub fn feed_snapshot(mgr: &SharedSourceManager, status: &SharedFeedStatus) -> serde_json::Value {
+    let m = source_manager::lock(mgr);
+    let st = lock(status).clone();
+    serde_json::json!({
+        "active": m.active().code(),
+        "banner": m.banner(),
+        "epoch": m.epoch(),
+        "stats": m.stats(),
+        "live_observation": m.active().is_live_observation(),
+        "osint": st,
+    })
+}
+
 // ---- replay -------------------------------------------------------------------
 
 /// Reads and validates a replay archive and installs it as the active replay.
@@ -85,6 +131,15 @@ pub fn load_replay(shared: &SharedReplay, path: &Path, speed: Option<f64>) -> Re
     }
     if meta.len() > MAX_REPLAY_FILE_BYTES {
         return Err(format!("file too large ({} bytes, limit {})", meta.len(), MAX_REPLAY_FILE_BYTES));
+    }
+    // The Recorded source is for EXTERNAL recordings only: refuse AeroPulse's own exports.
+    {
+        use std::io::Read;
+        let mut head = vec![0u8; 4096];
+        let n = crate::hardware::replay::open_maybe_gzip(path)
+            .and_then(|mut r| r.read(&mut head))
+            .unwrap_or(0);
+        source_manager::refuse_own_export(&String::from_utf8_lossy(&head[..n]))?;
     }
     let samples = read_any(path).map_err(|e| e.to_string())?;
     if samples.is_empty() {
@@ -185,7 +240,7 @@ mod tests {
         let mut other_src = OsintConfig::default();
         other_src.source = "adsbx".into();
         assert!(apply_osint_config(&shared, other_src).unwrap_err().contains("unsupported"));
-        assert_eq!(osint_config(&shared).source, "opensky");
+        assert_eq!(osint_config(&shared).source, "adsbfi");
         let mut good = OsintConfig::default();
         good.enabled = true;
         assert!(apply_osint_config(&shared, good).unwrap().contains("enabled"));
@@ -237,5 +292,32 @@ mod tests {
     fn control_without_replay_is_an_error() {
         let shared: SharedReplay = Arc::new(Mutex::new(None));
         assert_eq!(control_replay(&shared, Some(true), None).unwrap_err(), "no replay loaded");
+    }
+
+    #[test]
+    fn recorded_source_refuses_aeropulse_exports_but_loads_external_files() {
+        let own = tmp("own.json", r#"{"aeropulse_export":{"provenance":"hardware"},"now":1,"aircraft":[{"hex":"06a0b1","lat":9.0,"lon":7.0}]}"#);
+        let shared: SharedReplay = Arc::new(Mutex::new(None));
+        let e = load_replay(&shared, &own, None).unwrap_err();
+        assert!(e.contains("produced by AeroPulse-NG itself"), "{e}");
+        assert!(lock(&shared).is_none());
+        let ext = tmp("ext.json", r#"{"now":1797206400,"ac":[{"hex":"06a0b1","lat":9.0,"lon":7.0,"alt_baro":3000}]}"#);
+        assert!(load_replay(&shared, &ext, None).is_ok(), "ADSBx-v2 `ac` recordings must load");
+    }
+
+    #[test]
+    fn switch_orchestration_obeys_preconditions_and_reports_status() {
+        let mgr = source_manager::new_shared();
+        let status: SharedFeedStatus = Arc::new(Mutex::new(FeedStatus::default()));
+        let mut cfg = OsintConfig::default();
+        let err = request_switch(&mgr, FeedSource::Osint, osint_switch_ctx(&cfg)).unwrap_err();
+        assert!(err.contains("acknowledge") || err.contains("air-gapped"), "{err}");
+        assert_eq!(source_manager::lock(&mgr).active(), FeedSource::Simulated);
+        cfg.lab_ack = true;
+        if cfg!(feature = "osint-live") {
+            assert!(request_switch(&mgr, FeedSource::Osint, osint_switch_ctx(&cfg)).unwrap().flush_engine);
+        }
+        let snap = feed_snapshot(&mgr, &status);
+        assert!(snap["banner"].is_string() && snap["live_observation"] == false);
     }
 }

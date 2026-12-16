@@ -84,6 +84,10 @@ export interface EngineStatus {
   duckdb_writes_per_sec: number;
   sidecar_online: boolean;
   updated_ms: number;
+  /** Active feed source code: hardware | simulated | osint | recorded | internal. */
+  feed_source?: string;
+  /** Mandatory on-screen banner for non-hardware feeds (e.g. "SIMULATION – NOT REAL TRAFFIC"). */
+  feed_banner?: string | null;
 }
 
 export interface AnomalyNote {

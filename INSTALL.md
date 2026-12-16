@@ -1,13 +1,13 @@
 # Installing and building AeroPulse-NG
 
-**Version 2.4.0** · see [CHANGELOG.md](CHANGELOG.md) · [EULA](legal/EULA.txt) · [Privacy Policy](legal/PRIVACY_POLICY.md) · [Help](docs/HELP.md)
+**Version 2.5.0** · see [CHANGELOG.md](CHANGELOG.md) · [EULA](legal/EULA.txt) · [Privacy Policy](legal/PRIVACY_POLICY.md) · [Help](docs/HELP.md)
 
 ## A. For teammates: install a finished installer
 
 | Platform | File | Steps |
 | --- | --- | --- |
-| Windows 10/11 | `AeroPulse-NG_2.4.0_x64-setup.exe` or `.msi` | Double-click, accept the licence, Next, Finish. Start from the Start menu. |
-| Debian/Ubuntu | `aeropulse-ng_2.4.0_amd64.deb` | `sudo apt install ./aeropulse-ng_2.4.0_amd64.deb`, then launch "AeroPulse-NG". |
+| Windows 10/11 | `AeroPulse-NG_2.5.0_x64-setup.exe` or `.msi` | Double-click, accept the licence, Next, Finish. Start from the Start menu. |
+| Debian/Ubuntu | `aeropulse-ng_2.5.0_amd64.deb` | `sudo apt install ./aeropulse-ng_2.5.0_amd64.deb`, then launch "AeroPulse-NG". |
 | Other Linux | `.AppImage` | `chmod +x AeroPulse-NG*.AppImage && ./AeroPulse-NG*.AppImage` |
 
 (Exact file names come from the build; check the `bundle` folder.)
@@ -35,7 +35,7 @@ Installers must be built on the target operating system: Windows installers on W
 2. Output: `src-tauri/target/release/bundle/deb/*.deb` and `.../appimage/*.AppImage`.
 
 ### Through CI (optional)
-`.github/workflows/windows.yml` and `linux.yml` build the installers on GitHub runners and upload them as workflow artifacts. Run them from the Actions tab (Linux) or on pushes/tags (Windows). A tag such as `v2.4.0` makes the Windows workflow create a draft release.
+`.github/workflows/windows.yml` and `linux.yml` build the installers on GitHub runners and upload them as workflow artifacts. Run them from the Actions tab (Linux) or on pushes/tags (Windows). A tag such as `v2.5.0` makes the Windows workflow create a draft release.
 
 > The scripts and workflow files have not been run end-to-end by their author; expect to fix small environment issues on the first build.
 

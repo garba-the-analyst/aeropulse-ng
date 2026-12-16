@@ -96,6 +96,11 @@ export default function SystemMetrics() {
   return (
     <div className="panel">
       <h2>System Status</h2>
+      {status?.feed_banner ? (
+        <div role="alert" className="crit" style={{ fontWeight: 700, letterSpacing: "0.04em", padding: "4px 6px", margin: "4px 0" }}>
+          {status.feed_banner}
+        </div>
+      ) : null}
 
       {(status?.hardware ?? []).map((h) => {
         const isSim = !h.online && (status?.tracks_total ?? 0) > 0;

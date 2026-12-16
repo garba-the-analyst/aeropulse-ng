@@ -31,3 +31,6 @@ Thumbs.db
 .idea/
 .vscode/
 .~lock.*#
+
+# Graphify output (local code graph)
+graphify-out/

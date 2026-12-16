@@ -4,7 +4,9 @@ pub mod defense;
 pub mod engine;
 pub mod hardware;
 pub mod kinematics;
+pub mod layers;
 pub mod models;
+pub mod positioning;
 pub mod sidecar;
 pub mod weather_fusion;
 
@@ -22,7 +24,9 @@ use {
     std::sync::{Arc, Mutex},
 };
 #[cfg(feature = "tauri-host")]
-use commands::sim_cmd::{default_sim_enabled, SharedSimEnabled};
+use hardware::feeds::{FeedStatus, SharedFeedStatus};
+#[cfg(feature = "tauri-host")]
+use hardware::source_manager::{self, SharedSourceManager};
 
 /// Boots the desktop host: dual-window workspace, IPC handlers and the
 /// 60 Hz surveillance runtime.
@@ -34,14 +38,21 @@ pub fn run() {
     let replay: SharedReplay = Arc::new(Mutex::new(None));
     let osint_cfg = Arc::new(Mutex::new(OsintConfig::default()));
     let osint_cache = Arc::new(Mutex::new(Vec::new()));
-    let sim_enabled: SharedSimEnabled = default_sim_enabled();
+    let sources: SharedSourceManager = source_manager::new_shared();
+    let feed_status: SharedFeedStatus = Arc::new(Mutex::new(FeedStatus::default()));
+    let health = commands::health_cmd::new_shared();
+    let positioning = positioning::link::new_shared();
+    if let Ok(path) = std::env::var("AEROPULSE_NODE_PORT") {
+        let hub = positioning.clone();
+        std::thread::spawn(move || positioning::link::run_reader(path, hub));
+    }
     let devices: commands::device_cmd::SharedDevices = Arc::new(Mutex::new(hardware::devices::DeviceTracker::new()));
 
     // Spawn OSINT poller
     {
         let cfg = osint_cfg.clone();
         let cache = osint_cache.clone();
-        tauri::async_runtime::spawn(crate::commands::osint_cmd::osint_poller(cfg, cache));
+        tauri::async_runtime::spawn(crate::commands::osint_cmd::osint_poller(cfg, cache, sources.clone(), feed_status.clone()));
     }
 
     tauri::Builder::default()
@@ -50,17 +61,20 @@ pub fn run() {
         .manage(replay.clone())
         .manage(osint_cfg.clone())
         .manage(osint_cache.clone())
-        .manage(sim_enabled.clone())
+        .manage(sources.clone())
+        .manage(feed_status.clone())
         .manage(devices.clone())
+        .manage(positioning.clone())
+        .manage(health.clone())
         .setup({
             let engine = engine.clone();
             let replay = replay.clone();
             let osint_cache = osint_cache.clone();
-            let sim_enabled = sim_enabled.clone();
+            let sources = sources.clone();
             let devices = devices.clone();
             move |app| {
                 tauri::async_runtime::spawn(commands::device_cmd::device_poller(app.handle().clone(), devices.clone()));
-                runtime::start(app.handle().clone(), engine.clone(), replay.clone(), osint_cache.clone(), sim_enabled.clone());
+                runtime::start(app.handle().clone(), engine.clone(), replay.clone(), osint_cache.clone(), sources.clone());
                 Ok(())
             }
         })
@@ -84,6 +98,12 @@ pub fn run() {
             commands::sim_cmd::sim_status,
             commands::osint_cmd::osint_set_config,
             commands::osint_cmd::osint_status,
+            commands::osint_cmd::feed_status,
+            commands::health_cmd::get_layer_health,
+            commands::positioning_cmd::station_state,
+            commands::positioning_cmd::station_set_surveyed,
+            commands::positioning_cmd::station_set_orientation,
+            commands::positioning_cmd::aircraft_views,
             commands::device_cmd::devices_snapshot,
         ])
         .run(tauri::generate_context!())

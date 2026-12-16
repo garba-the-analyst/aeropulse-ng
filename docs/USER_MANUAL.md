@@ -1,6 +1,6 @@
 # AeroPulse-NG — User Manual
 
-**Version 2.4.0 · air-gapped tactical radar & airspace surveillance workstation**
+**Version 2.5.0 · air-gapped tactical radar & airspace surveillance workstation**
 
 This manual takes you from a clean machine to a running surveillance desk, then
 walks through every screen, control and operational scenario. For design depth see
@@ -8,6 +8,27 @@ walks through every screen, control and operational scenario. For design depth s
 `README.md`.
 
 ---
+
+## Scope and status (15 December 2026, v2.5.0)
+
+**The problem.** Nigerian air traffic control depends on one national radar network, TRACON. It is ageing: NAMA's own management has said the equipment is past its typical ten-year life, components are obsolete, spare parts are hard to obtain and much of it runs without back-up. An overhaul has been approved, but a single imported system remains a single point of failure, and the many airfields outside its main coverage have far fewer eyes: small, inland, military, forward and maritime airfields.
+
+**Positioning.** AeroPulse-NG supplements TRACON and local radar today, and is designed to grow into a state-of-the-art, Nigerian-built surveillance backbone: first for Nigeria, then for Africa. The team is also researching how to reduce Nigerian air traffic control's dependence on imported technology. It is a supplement, not a replacement, and it does not claim certification or approval.
+
+| Layer | Status |
+|---|---|
+| 1. Sky | Built as a software prototype; awaiting hardware to test on real aircraft |
+| 2. Runway drone | Researched in depth; awaiting implementation |
+| 3. Aircraft drone | Researched in depth; awaiting implementation |
+| 4. AI | Being implemented now |
+| 5. Intelligence | Being implemented now |
+
+**Technology.** Rust and Python core, JavaScript user interface; runs offline on a laptop or a single-board computer; receives aircraft broadcasts through low-cost radio receivers.
+**Operator workspace (target).** Operator workspace of four screens: (1) controls and information, (2) radar, (3) runway clearance and drones, (4) an adaptive screen that shows whatever the situation needs.
+**Intended airfields.** International, inland, military (including forward operating bases), maritime and small airfields.
+**Status.** Software version of the sky layer built and verified on simulated signals; hardware is being sourced for field testing, approval and feedback. The drone layers are researched and await implementation; the AI and intelligence layers are being implemented. All AI cards, analytics and traffic shown in demonstrations are illustrative.
+
+*Sources: ThisDay (17 Oct 2022) on the NAMA TRACON rehabilitation; Arise News (10 Apr 2026) quoting NAMA's Managing Director on ageing equipment and spare parts.*
 
 ## 1. System Requirements
 

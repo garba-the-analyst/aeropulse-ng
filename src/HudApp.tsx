@@ -71,7 +71,7 @@ function ReplayOsintBar() {
   const enableOsint = async (on: boolean) => {
     setOsintEnabled(on);
     try {
-      const r = await invoke("osint_set_config", { cfg: { enabled: on, source: "opensky", bbox: [4, 2.5, 14, 15], poll_interval_s: 10 } });
+      const r = await invoke("osint_set_config", { cfg: { enabled: on, source: "adsbfi", bbox: [4, 2.5, 14, 15], poll_interval_s: 10, lab_ack: on } });
       setOsintStatus(String(r));
     } catch (e) { setOsintStatus(String(e)); }
   };

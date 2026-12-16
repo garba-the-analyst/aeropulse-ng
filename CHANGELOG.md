@@ -6,7 +6,23 @@ and `python-sidecar/pyproject.toml`; run `bash scripts/check-versions.sh` before
 
 ## [Unreleased]
 
+### Added (architecture staging — scaffolds are labelled as such; see docs/)
+- **Layer framework** (`src-tauri/src/layers/`): five layers + platform, health registry (critical vs non-critical, heartbeat deadlines, scaffolds never look healthy), SHA-256 file-integrity manifests, IPC `get_layer_health`.
+- **Intelligence layer**: hash-chained, segmented, tamper-evident NDJSON journal with provenance on every record; analytics; Python verifier + DuckDB/Parquet export (hardware-only by default, exports marked so the Recorded feed refuses them).
+- **AI layer**: guardrails (advise-only, numbers from facts, resolvable citations, 3 B-parameter ceiling), SQLite FTS5 retrieval with evidence gate and citations, Pi resource governor, deterministic fallback. Model, fine-tuning and verified knowledge base are **not** yet built.
+- **Runway-clearance and aircraft-inspection drone layers**: operator-confirmed state machines and telemetry/preflight checks (scaffold; no drone link exists).
+- **Mesh protocol scaffold**: authenticated, replay-protected envelope and egress/ingress policy; no radio chosen.
+- **Feed separation**: exactly one active source (hardware / simulated / OSINT test / recorded), mandatory banners, epoch-gated ingestion. OSINT providers adsb.fi (default), airplanes.live, adsb.lol, OpenSky; needs `osint-live` build and lab acknowledgement. Recorded feed accepts external files only.
+- **GPS and compass positioning**: WGS-84 geometry, NMEA, tilt-compensated compass, station position averaging, ESP32 node protocol and serial reader, IPC commands, health. ESP32 firmware is specification only.
+- UI: feed banner in System Status; OSINT configuration sends `lab_ack`.
+
+### Changed
+- Documentation updated for TRACON (Total Radar Coverage of Nigeria) context and the five-layer scope.
+
 ### Planned
+- Five-layer scope: AI layer and intelligence layer (in implementation); runway-drone and aircraft-drone layers (researched, awaiting implementation).
+- Four-screen operator workspace: controls/info, radar, runway clearance and drones, adaptive screen.
+- Positioning: supplements TRACON (Total Radar Coverage of Nigeria) and local radar; designed to grow into a Nigerian-built surveillance backbone.
 - Correct supersonic (Mode S velocity subtype 2) speed scaling (4 kt step).
 - Wire the live receiver feed into the desktop runtime.
 - Validate on real 1090 MHz traffic.

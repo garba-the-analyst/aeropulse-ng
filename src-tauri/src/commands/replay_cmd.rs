@@ -4,16 +4,30 @@ use std::path::PathBuf;
 
 use tauri::State;
 
-use crate::hardware::feeds;
+use crate::commands::AppShared;
+use crate::hardware::feeds::{self, SharedOsintCache};
 use crate::hardware::replay::SharedReplay;
+use crate::hardware::source_manager::{FeedSource, SharedSourceManager};
 
 #[tauri::command]
 pub async fn replay_load(
     path: String,
     speed: Option<f64>,
     replay: State<'_, SharedReplay>,
+    mgr: State<'_, SharedSourceManager>,
+    cache: State<'_, SharedOsintCache>,
+    app: State<'_, AppShared>,
 ) -> Result<String, String> {
-    feeds::load_replay(&replay, &PathBuf::from(path), speed)
+    let msg = feeds::load_replay(&replay, &PathBuf::from(path), speed)?;
+    // A valid external recording becomes the one active source; other sources' tracks are flushed.
+    let sw = feeds::request_switch(&mgr, FeedSource::Recorded, feeds::legacy_ctx(true))?;
+    if sw.flush_engine {
+        let _ = feeds::drain_osint_cache(&cache);
+        if let Ok(mut e) = app.engine.lock() {
+            e.clear_tracks();
+        }
+    }
+    Ok(msg)
 }
 
 #[tauri::command]

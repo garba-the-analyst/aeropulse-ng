@@ -95,9 +95,11 @@ export function isWaitingForFeed(): boolean {
 
 const OSINT_DEFAULT_CFG = {
   enabled: true,
-  source: "opensky",
+  source: "adsbfi",
   bbox: [4, 2.5, 14, 15],
   poll_interval_s: 10,
+  // Operator explicitly chose the OSINT test feed (lab use only, never operational).
+  lab_ack: true,
 } as const;
 
 /**

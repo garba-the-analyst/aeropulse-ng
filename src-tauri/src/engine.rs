@@ -145,6 +145,8 @@ pub struct SurveillanceEngine {
     last_stca: Vec<STCAAlert>,
     dropped_events: u64,
     rejected_tracks: u64,
+    feed_source: String,
+    feed_banner: Option<String>,
 }
 
 impl SurveillanceEngine {
@@ -178,6 +180,8 @@ impl SurveillanceEngine {
                 duckdb_writes_per_sec: 0.0,
                 sidecar_online: false,
                 updated_ms: 0,
+                feed_source: String::new(),
+                feed_banner: None,
             },
         });
         Self {
@@ -192,6 +196,8 @@ impl SurveillanceEngine {
             pending: Vec::with_capacity(64),
             dropped_events: 0,
             rejected_tracks: 0,
+            feed_source: String::new(),
+            feed_banner: None,
             tick_count: 0,
             last_tick_ms: 0,
             ekf_latency_us: 0.0,
@@ -214,6 +220,22 @@ impl SurveillanceEngine {
     }
 
     #[inline]
+    /// Labels the snapshot with the active traffic source (provenance shown to the operator).
+    pub fn set_feed_label(&mut self, code: &str, banner: Option<&str>) {
+        if self.feed_source != code {
+            self.feed_source = code.to_string();
+        }
+        self.feed_banner = banner.map(|b| b.to_string());
+    }
+
+    /// Drops every track, pending event and active conflict. Called when the
+    /// traffic source changes so one source's aircraft never appear under another's label.
+    pub fn clear_tracks(&mut self) {
+        self.tracks.clear();
+        self.pending.clear();
+        self.last_stca.clear();
+    }
+
     pub fn set_sidecar_online(&mut self, online: bool) {
         self.sidecar_online = online;
     }
@@ -744,6 +766,8 @@ DecodedMessage::GroundRelay { message, .. } => {
                 duckdb_writes_per_sec: self.duckdb_writes_per_sec,
                 sidecar_online: self.sidecar_online,
                 updated_ms: now_ms,
+                feed_source: self.feed_source.clone(),
+                feed_banner: self.feed_banner.clone(),
             },
         });
         let _ = self.tx.send(Arc::clone(&snapshot));

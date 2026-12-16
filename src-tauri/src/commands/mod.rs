@@ -2,7 +2,9 @@
 
 pub mod defense_cmd;
 pub mod device_cmd;
+pub mod health_cmd;
 pub mod osint_cmd;
+pub mod positioning_cmd;
 pub mod replay_cmd;
 pub mod sim_cmd;
 pub mod telemetry_cmd;

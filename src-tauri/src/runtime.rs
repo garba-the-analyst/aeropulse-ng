@@ -9,7 +9,7 @@ use tokio::sync::mpsc;
 
 use crate::engine::SurveillanceEngine;
 use crate::commands::osint_cmd::SharedOsintCache;
-use crate::commands::sim_cmd::SharedSimEnabled;
+use crate::hardware::source_manager::{self, FeedSource, SharedSourceManager};
 use crate::hardware::replay::SharedReplay;
 use crate::hardware::simulator::{IngestEvent, Simulator, SimulatorConfig};
 use crate::sidecar::{encode_log_tracks, spawn as spawn_sidecar, SidecarConfig, SidecarEvent, SidecarHandle};
@@ -25,7 +25,7 @@ pub fn start(
     engine: Arc<Mutex<SurveillanceEngine>>,
     replay: SharedReplay,
     osint_cache: SharedOsintCache,
-    sim_enabled: SharedSimEnabled,
+    sources: SharedSourceManager,
 ) {
     tauri::async_runtime::spawn(async move {
         let mut sim = Simulator::new(SimulatorConfig::default());
@@ -89,18 +89,22 @@ pub fn start(
                     // Strict feeds: internal sim runs only when enabled.
                     // Recorded/OSINT modes disable it via `sim_set_enabled`
                     // so the snapshot carries only replay/OSINT tracks.
-                    let sim_on = match sim_enabled.lock() {
-                        Ok(g) => *g,
-                        Err(p) => *p.into_inner(),
-                    };
+                    let (active, epoch) = { let m = source_manager::lock(&sources); (m.active(), m.epoch()) };
+                    let sim_on = active == FeedSource::Simulated;
                     let events: Vec<IngestEvent> = if sim_on {
                         sim.tick(1.0/60.0, sim_ms)
                     } else {
                         Vec::new()
                     };
                     // Drain replay/OSINT wired to engine now_ms (deterministic, not Instant::now())
-                    let replay_samples = crate::commands::replay_cmd::drain_replay_at(&replay, sim_ms);
-                    let osint_samples = crate::commands::osint_cmd::drain_osint(&osint_cache);
+                    // Only the active source's data is read at all; the rest is left untouched.
+                    let replay_samples = if active == FeedSource::Recorded {
+                        let v = crate::commands::replay_cmd::drain_replay_at(&replay, sim_ms);
+                        if !v.is_empty() && !source_manager::lock(&sources).admit(FeedSource::Recorded, epoch, v.len()) { Vec::new() } else { v }
+                    } else { Vec::new() };
+                    let osint_samples = if active == FeedSource::Osint {
+                        crate::commands::osint_cmd::drain_osint(&osint_cache)
+                    } else { Vec::new() };
                     sim_ms = t0_ms.saturating_add(t_start.elapsed().as_millis() as u64);
 
                     let snapshot = {
@@ -111,6 +115,7 @@ pub fn start(
                         if !osint_samples.is_empty() {
                             e.ingest_replay(osint_samples, sim_ms);
                         }
+                        e.set_feed_label(active.code(), active.banner());
                         e.ingest(&events, sim_ms);
                         e.tick(sim_ms)
                     };
