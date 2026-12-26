@@ -1,0 +1,21 @@
+# llama.cpp server for the AeroPulse AI layer (loopback only). Adjust paths; untested on a Pi 5.
+[Unit]
+Description=AeroPulse AI model server (llama.cpp)
+After=network.target
+
+[Service]
+User=aeropulse
+ExecStart=/opt/llama.cpp/llama-server -m /opt/aeropulse/models/model.gguf --host 127.0.0.1 --port 8081 -c 2048 -t 3
+# The radar must always win: cap memory and CPU, lowest priority.
+MemoryMax=3G
+CPUQuota=300%
+Nice=15
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

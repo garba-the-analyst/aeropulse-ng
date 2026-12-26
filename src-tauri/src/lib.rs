@@ -47,6 +47,13 @@ pub fn run() {
         Ok(d) => Some(d.into()),
         Err(_) => Some("aeropulse-journal".into()),
     });
+    let recorder_exit = recorder.clone();
+    let ai_client = layers::ai_client::AiClientConfig::from_env().map(|cfg| layers::ai_client::AiClient::start(cfg, health.clone(), recorder.clone()));
+    let ai_handle = commands::ai_cmd::AiHandle(ai_client.clone());
+    if let Ok(mut r) = recorder.lock() {
+        // A session_start with no matching session_stop in the usage log means the previous run ended uncleanly.
+        r.record_system_event(now_ms_wall(), hardware::source_manager::FeedSource::Internal, "session_start", env!("CARGO_PKG_VERSION"));
+    }
     let positioning = positioning::link::new_shared();
     if let Ok(path) = std::env::var("AEROPULSE_NODE_PORT") {
         let hub = positioning.clone();
@@ -72,6 +79,8 @@ pub fn run() {
         .manage(devices.clone())
         .manage(positioning.clone())
         .manage(health.clone())
+        .manage(recorder.clone())
+        .manage(ai_handle)
         .setup({
             let engine = engine.clone();
             let replay = replay.clone();
@@ -80,9 +89,10 @@ pub fn run() {
             let devices = devices.clone();
             let health = health.clone();
             let recorder = recorder.clone();
+            let ai_client = ai_client.clone();
             move |app| {
                 tauri::async_runtime::spawn(commands::device_cmd::device_poller(app.handle().clone(), devices.clone()));
-                runtime::start(app.handle().clone(), engine.clone(), replay.clone(), osint_cache.clone(), sources.clone(), health.clone(), recorder.clone());
+                runtime::start(app.handle().clone(), engine.clone(), replay.clone(), osint_cache.clone(), sources.clone(), health.clone(), recorder.clone(), ai_client.clone());
                 Ok(())
             }
         })
@@ -108,14 +118,27 @@ pub fn run() {
             commands::osint_cmd::osint_status,
             commands::osint_cmd::feed_status,
             commands::health_cmd::get_layer_health,
+            commands::ai_cmd::get_ai_overview,
+            commands::ai_cmd::ai_ask,
+            commands::ai_cmd::ai_alerts,
+            commands::ai_cmd::ai_acknowledge,
+            commands::ai_cmd::log_operator_action,
             commands::positioning_cmd::station_state,
             commands::positioning_cmd::station_set_surveyed,
             commands::positioning_cmd::station_set_orientation,
             commands::positioning_cmd::aircraft_views,
             commands::device_cmd::devices_snapshot,
         ])
-        .run(tauri::generate_context!())
-        .expect("AeroPulse-NG runtime terminated unexpectedly");
+        .build(tauri::generate_context!())
+        .expect("AeroPulse-NG failed to build")
+        .run(move |_app, event| {
+            if let tauri::RunEvent::Exit = event {
+                if let Ok(mut r) = recorder_exit.lock() {
+                    r.record_system_event(now_ms_wall(), hardware::source_manager::FeedSource::Internal, "session_stop", "clean exit");
+                    r.flush();
+                }
+            }
+        });
 }
 
 /// Engine-only builds (no webkit system libraries) still expose a runnable
@@ -124,4 +147,9 @@ pub fn run() {
 pub fn run() {
     println!("AeroPulse-NG engine core built without the tauri-host feature.");
     println!("Run `cargo test --no-default-features` to execute the suite.");
+}
+
+#[cfg(feature = "tauri-host")]
+fn now_ms_wall() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
 }

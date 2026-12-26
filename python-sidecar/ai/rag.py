@@ -11,8 +11,18 @@ from __future__ import annotations
 
 import re
 import sqlite3
+import threading
 from dataclasses import dataclass
 from pathlib import Path
+
+def _locked(fn):
+    def w(self, *a, **k):
+        with self.lock:
+            return fn(self, *a, **k)
+    w.__name__ = fn.__name__
+    w.__doc__ = fn.__doc__
+    return w
+
 
 _AUTH_BOOST = {1: 1.0, 2: 0.85, 3: 0.6}
 _WORD = re.compile(r"[A-Za-z0-9]+")
@@ -27,6 +37,10 @@ class Passage:
     authority: int
     version: str
     score: float = 0.0
+
+
+def split_doc(pid: str) -> str:
+    return pid.rpartition("#")[0]
 
 
 def chunk(text: str, max_chars: int = 700) -> list[str]:
@@ -51,16 +65,21 @@ def chunk(text: str, max_chars: int = 700) -> list[str]:
 
 
 class KnowledgeBase:
+    # All access is serialised with an RLock: the HTTP service reads status while advising.
     def __init__(self, path: str | Path = ":memory:"):
-        self.db = sqlite3.connect(str(path))
+        self.db = sqlite3.connect(str(path), check_same_thread=False)
+        self.lock = threading.RLock()
         self.db.execute(
             "CREATE VIRTUAL TABLE IF NOT EXISTS fts USING fts5(text, section, doc UNINDEXED, pid UNINDEXED, authority UNINDEXED, version UNINDEXED, tokenize='porter unicode61')"
         )
 
+    @_locked
     def add_document(self, doc: str, text: str, *, authority: int, version: str, section: str = "") -> list[str]:
         """Adds (or replaces) a document. Returns the passage ids created."""
         if authority not in _AUTH_BOOST:
             raise ValueError("authority must be 1, 2 or 3")
+        if "#" in doc or not doc.strip():
+            raise ValueError("document id must be non-empty and contain no '#'")
         self.remove_document(doc)
         ids = []
         for i, c in enumerate(chunk(text)):
@@ -70,14 +89,21 @@ class KnowledgeBase:
         self.db.commit()
         return ids
 
+    @_locked
     def remove_document(self, doc: str) -> None:
         self.db.execute("DELETE FROM fts WHERE doc = ?", (doc,))
         self.db.commit()
 
+    @_locked
+    def count(self) -> int:
+        return self.db.execute("SELECT count(*) FROM fts").fetchone()[0]
+
+    @_locked
     def get(self, pid: str) -> Passage | None:
         r = self.db.execute("SELECT pid,doc,section,text,authority,version FROM fts WHERE pid = ?", (pid,)).fetchone()
         return Passage(r[0], r[1], r[2], r[3], int(r[4]), r[5]) if r else None
 
+    @_locked
     def search(self, query: str, k: int = 4, min_score: float = 0.0, min_terms: int = 2) -> list[Passage]:
         words = [w for w in _WORD.findall(query.lower()) if len(w) > 2]
         if not words:

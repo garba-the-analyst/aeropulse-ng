@@ -1,5 +1,6 @@
 //! Shared application state for Tauri IPC handlers.
 
+pub mod ai_cmd;
 pub mod defense_cmd;
 pub mod device_cmd;
 pub mod health_cmd;

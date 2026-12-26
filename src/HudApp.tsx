@@ -5,6 +5,7 @@ import MasterCommandBar from "./components/shared/MasterCommandBar";
 import FlightStripTable from "./components/hud/FlightStripTable";
 import WeatherGridHUD from "./components/hud/WeatherGridHUD";
 import SystemMetrics from "./components/hud/SystemMetrics";
+import AdvisoryPanel from "./components/hud/AdvisoryPanel";
 import ThreatMatrix from "./components/defense/ThreatMatrix";
 import AudioRoutingPanel from "./components/comms/AudioRoutingPanel";
 import AircraftDetailPanel from "./components/hud/AircraftDetailPanel";
@@ -169,17 +170,17 @@ function layoutFor(bw: number, bh: number): Record<string, Pane> {
   let cols: Col[];
   if (bw >= 1400) {
     cols = [
-      { weight: 0.40, rows: [["strips", 0.64], ["alerts", 0.36]] },
+      { weight: 0.40, rows: [["strips", 0.5], ["alerts", 0.22], ["advisor", 0.28]] },
       { weight: 0.30, rows: [["detail", 0.46], ["system", 0.54]] },
       { weight: 0.30, rows: [["weather", 0.50], ["comms", 0.50]] },
     ];
   } else if (bw >= 900) {
     cols = [
-      { weight: 0.56, rows: [["strips", 0.6], ["alerts", 0.4]] },
+      { weight: 0.56, rows: [["strips", 0.5], ["alerts", 0.2], ["advisor", 0.3]] },
       { weight: 0.44, rows: [["detail", 0.3], ["weather", 0.28], ["system", 0.24], ["comms", 0.18]] },
     ];
   } else {
-    cols = [{ weight: 1, rows: [["strips", 0.24], ["alerts", 0.14], ["detail", 0.18], ["weather", 0.16], ["system", 0.16], ["comms", 0.12]] }];
+    cols = [{ weight: 1, rows: [["strips", 0.24], ["alerts", 0.12], ["advisor", 0.14], ["detail", 0.14], ["weather", 0.16], ["system", 0.16], ["comms", 0.12]] }];
   }
   const usableW = bw - GAP * (cols.length + 1);
   const out: Record<string, Pane> = {};
@@ -214,7 +215,7 @@ function loadSavedLayout(ids: string[]): Record<string, Pane> | null {
 }
 
 export default function HudApp() {
-  const validSections = ["strips","detail","weather","alerts","comms","system"];
+  const validSections = ["strips","detail","weather","alerts","advisor","comms","system"];
   const getHashPanel = () => {
     if (typeof window === "undefined") return "";
     if (window.location.hash && window.location.hash.length > 1) return window.location.hash.slice(1).split("?")[0].split("&")[0];
@@ -426,6 +427,7 @@ export default function HudApp() {
     detail: ["Aircraft", <AircraftDetailPanel icao24={selected} onClear={() => setSelected(null)} onTransmit={handleTransmit} />],
     weather: ["Weather", <WeatherGridHUD />],
     alerts: ["Alerts", <ThreatMatrix />],
+    advisor: ["AI Advisor", <AdvisoryPanel />],
     comms: ["Audio And Communications", <AudioRoutingPanel selectedIcao={selected} />],
     system: ["System", <SystemMetrics />],
   };
@@ -448,6 +450,7 @@ export default function HudApp() {
             ["detail", "Aircraft"],
             ["weather", "Weather"],
             ["alerts", "Alerts"],
+            ["advisor", "AI Advisor"],
             ["comms", "Audio"],
             ["system", "System"],
           ].map(([id, label]) => (

@@ -33,14 +33,14 @@ def test_chunking_bounds():
 
 
 def test_guardrails(kb):
-    base = {"headline": "h", "rationale": "r", "suggested_actions": [], "citations": []}
+    base = {"headline": "h", "rationale": "r", "suggested_actions": [], "citations": [], "facts_only": True}
     validate({**base, "rationale": "Separation 2.1 nm"}, FACTS, kb)
     with pytest.raises(GuardrailViolation):
         validate({**base, "rationale": "Separation 3.7 nm"}, FACTS, kb)  # invented number
     with pytest.raises(GuardrailViolation):
         validate({**base, "headline": "Aircraft cleared to land"}, FACTS, kb)
     with pytest.raises(GuardrailViolation):
-        validate({**base, "citations": [{"passage_id": "NOPE#1", "quote": ""}]}, FACTS, kb)
+        validate({**base, "citations": [{"doc_id": "NOPE", "passage_id": "1"}]}, FACTS, kb)
 
 
 def test_model_over_3b_rejected(kb):
@@ -51,7 +51,7 @@ def test_model_over_3b_rejected(kb):
 def test_extractive_without_model_cites_real_passage(kb):
     a = Advisor(kb).advise(REQ, CALM)
     assert a["mode"] == "extractive"
-    assert all(kb.get(c["passage_id"]) for c in a["citations"])
+    assert all(kb.get(c["doc_id"] + "#" + c["passage_id"]) for c in a["citations"])
 
 
 def test_bad_model_output_falls_back(kb):
@@ -68,7 +68,7 @@ def test_garbage_model_output_falls_back(kb):
 def test_good_model_output_accepted(kb):
     ok = lambda p, n: '{"headline":"Conflict pair","rationale":"Predicted minimum separation 2.1 nm in 95 s.","suggested_actions":["Review the alert"],"citations":["SYN-1#1"],"confidence":0.8}'
     a = Advisor(kb, generate=ok, model_name="t", model_params_b=2).advise(REQ, CALM)
-    assert a["mode"] == "full" and a["citations"][0]["passage_id"] == "SYN-1#1"
+    assert a["mode"] == "full" and a["citations"][0] == {"doc_id": "SYN-1", "passage_id": "1"} and a["evidence"][0]["quote"].startswith("Synthetic rule alpha")
 
 
 def test_no_evidence_says_so():

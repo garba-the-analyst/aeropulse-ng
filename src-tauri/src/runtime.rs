@@ -28,6 +28,7 @@ pub fn start(
     sources: SharedSourceManager,
     health: crate::layers::bridge::SharedHealth,
     recorder: crate::layers::bridge::SharedRecorder,
+    ai: Option<Arc<crate::layers::ai_client::AiClient>>,
 ) {
     tauri::async_runtime::spawn(async move {
         let mut sim = Simulator::new(SimulatorConfig::default());
@@ -57,6 +58,7 @@ pub fn start(
         let mut sim_ms = t0_ms;
         let mut last_db_push_ms = t0_ms;
         let mut last_health_ms = 0u64;
+        let mut last_ai_ms = 0u64;
 
         let mut ticker = tokio::time::interval(Duration::from_secs_f64(1.0 / 60.0));
         ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -137,6 +139,14 @@ pub fn start(
                             if let Ok(mut h) = health.lock() {
                                 crate::layers::bridge::report_engine_health(&mut h, &snapshot, active, &rec, sim_ms);
                             }
+                        }
+                    }
+
+                    // AI advisories: cheap trigger check twice a second; all I/O is on the AI worker thread.
+                    if let Some(c) = ai.as_ref() {
+                        if sim_ms.saturating_sub(last_ai_ms) >= 500 {
+                            last_ai_ms = sim_ms;
+                            c.observe(&snapshot, active, sim_ms);
                         }
                     }
 

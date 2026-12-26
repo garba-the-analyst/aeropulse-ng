@@ -1,37 +1,43 @@
-# AI Layer — design (status: service + guardrails implemented and tested; model not yet selected or trained)
+# AI Layer — design and status
 
-**Purpose.** Assist the ATC officer: explain conflicts, weather changes, runway/drone findings and system faults, and answer procedure questions with citations. It **advises only** — it never issues clearances or instructions, and never controls anything.
+**Purpose.** Assist the ATC officer and the engineers across every layer (Sky, runway drone, aircraft drone, intelligence, platform). It **advises only** — it never issues clearances or instructions and never controls anything. Runs fully offline on the Raspberry Pi 5 (≤ 3 B-parameter model + local knowledge base).
 
-## What exists today
-| Piece | Where | Status |
-|---|---|---|
-| Wire types + second-line guardrails (Rust) | `src-tauri/src/layers/ai.rs` | Built, tested |
-| Retrieval store (SQLite FTS5, BM25, authority weighting, evidence gate, citations) | `python-sidecar/ai/rag.py` | Built, tested (synthetic documents only) |
-| Resource governor (FULL → REDUCED → EXTRACTIVE → OFF, with hysteresis) | `python-sidecar/ai/governor.py` | Built, tested with injected samples; not yet measured on a Pi 5 |
-| Advisor (facts + evidence → guard-railed advisory; deterministic fallback) | `python-sidecar/ai/advisor.py` | Built, tested with stub models |
-| llama.cpp server backend (JSON-schema constrained output) | `python-sidecar/ai/backends.py` | Built; tested against a fake server only — never run against a real model |
-| Pi 5 benchmark tool (tokens/s, latency, peak RAM, temperature, throttle flags, % of model outputs accepted by the guardrails) | `python-sidecar/ai/bench.py` | Built; tested against a fake server. **No Raspberry Pi 5 benchmark has been run — there is no Pi here. Run it on the Pi (instructions in the file header).** |
-| systemd unit, fine-tuning pipeline | — | **Not built** |
-| Verified knowledge base (real regulations/SOPs) | — | **Not built** — must be supplied and version-controlled by BOLTE/authority; no regulation text is fabricated |
+## The three required purposes
+| # | Purpose | How it works | Code |
+|---|---|---|---|
+| 1 | **Decision support and suggestions** | The deterministic engine computes the facts (separation, TCPA, squawk, drone fault …); the AI explains, prioritises and cites the reference passage. Output is a validated advisory with evidence quotes. | `ai/advisor.py`, `layers/ai_client.rs` |
+| 2 | **Intelligent alerts with AI speech** | Advisories feed an alert manager: severity set by code, de-duplication, escalation, repeat of unacknowledged warnings, speech budget (6/min), no speech for `info`. Spoken text is a fixed template plus the validated headline — never free model text. | `ai/alerts.py`, `ai/speech.py` |
+| 3 | **Help, technical support, troubleshooting** | `/ask`: grounded Q&A over the knowledge base (product manuals + reference material). Answers are quotes with citations; off-KB questions are refused. Works with the Intelligence layer's incident bundles. | `ai/assistant.py`, `ai/ingest.py` |
 
-## Hard rules (enforced in code, in both Python and Rust)
-1. No clearance/instruction wording.
-2. Every number in an advisory must appear in the engine's facts or in a cited passage.
-3. Every citation must resolve to a passage in the knowledge base.
-4. If no evidence clears the gate, the answer says so instead of improvising.
-5. Any model failure, invalid JSON or guardrail violation falls back to a deterministic extractive answer.
-6. Model ceiling 3.0 B parameters (`MAX_MODEL_PARAMS_B`), enforced when the advisor is constructed.
-7. The AI runs in a **separate process**; a slow or crashed model cannot stall the radar picture.
+Situation kinds: conflict, emergency, weather_change, runway_status, drone_finding, traffic_load, system_fault, drone_fault, positioning_fault, data_quality, integrity_failure. The AI never advises about its own failure (its health is shown directly).
 
-## Model plan (to be confirmed by benchmarking on the actual Pi 5)
-Candidates at ≤3 B with permissive licences: Qwen 3.5 2B (primary), Qwen 3.5 0.8B (fallback), Gemma 4 E2B (effective-parameter count is ambiguous — verify). **Flags:** Llama 3.2 3B's licence/AUP likely restricts military use — avoid for a defence company; Granite 4.1 3B and SmolLM3-3B exceed 3 B; Qwen2.5-3B has a research-only licence. No Pi 5 benchmark was found; expect roughly a few to ~8 tokens/s for a 2 B 4-bit model — **measure before promising anything**.
-Approach: small model + LoRA fine-tune for the advisory format and domain vocabulary, **strong RAG for facts**, constrained JSON output, deterministic engine computes every number, the model only explains and prioritises.
+## Architecture
+`Rust engine → AiClient (worker thread, loopback HTTP) → Python AI service → [retrieval → (optional) llama.cpp model] → advisory → Rust guardrails again → journal + UI`.
+* The radar loop only does a cheap trigger check twice a second and a non-blocking `try_send`; all I/O is on the worker thread.
+* Triggers: new STCA alert, new emergency squawk (7500/7600/7700), health transition to Failed. Rate-limited to 10 requests/min.
+* The service binds to 127.0.0.1 only; optional bearer token `AEROPULSE_AI_TOKEN`; 16 KB body cap; one generation at a time.
+* Environment: `AEROPULSE_AI_PORT` (default 8765, `off` disables), `AEROPULSE_AI_TOKEN`, `AEROPULSE_KB_KEY` (KB signature).
 
-## Resource management (Raspberry Pi 5)
-Governor inputs: `MemAvailable`, SoC temperature, load per core. Degrades immediately, recovers one step at a time after sustained calm. Production unit file should set `MemoryMax`, `CPUQuota`, `Nice` so the AI can never starve the radar process.
+## Hard rules (enforced in both Python and Rust)
+1. No clearance/instruction wording. 2. Every number comes from the engine facts or a cited passage id. 3. Every citation resolves to a KB passage whose quote is attached to the advisory. 4. No evidence → it says so. 5. Any model failure/invalid JSON/violation → deterministic extractive answer; if even that fails validation → a fixed minimal advisory. 6. Model ceiling 3.0 B parameters. 7. Separate process, resource governor (full → reduced → extractive → off). 8. Severity is decided by code per situation kind, never by the model. 9. Facts are sanitised (a spoofed callsign carrying instructions is replaced by "withheld"). 10. Host re-validates every advisory; rejected ones are counted and never displayed. 11. Only the model's *choice of passage ids* is accepted; quotes come from the KB.
 
-## Bug found and fixed while building the benchmark
-The deterministic fallback answer quoted passage ids such as `[DOC-1#1]`; the number guardrail read the `1` as an invented number and could reject the fallback itself. Citation tags are now excluded from the number check and a regression test covers it.
+## Knowledge base
+Manifest-based, SHA-256 per document, optional HMAC signature, unlisted files ignored and reported, golden-query retrieval self-test, `synthetic` flag (shows as Degraded health and a UI banner). **The shipped sample KB is synthetic test material; no real regulation text is fabricated.**
+* `python -m ai.ingest import <dir> <kb>` — md/txt/pdf with mandatory provenance sidecar (`id, title, authority, version, licence, source_url`).
+* `python -m ai.ingest product docs <kb> --version X` — AeroPulse's own manuals as a KB (built and checked: 10 documents, 101 passages from `docs/`).
+* Suggested sources to collect (verify each licence yourself; ICAO documents are copyrighted and must be licensed): FAA Aeronautical Information Manual, Pilot's Handbook of Aeronautical Knowledge, Airplane Flying Handbook (US-government works), NASA Systems Engineering Handbook, NCAA Nigeria regulations and your own SOPs (supplied by BOLTE/authority), drone/UAS regulations from NCAA, component datasheets you hold the right to use.
 
-## Honest limits
-The AI has not been evaluated on real operational data. Before any operational use it needs a golden-set evaluation against the verified knowledge base, reviewed by qualified ATC/engineering staff.
+## Model plan (confirm by benchmarking on a real Pi 5)
+Candidates ≤ 3 B with permissive licences: Qwen 3.5 2B (primary), Qwen 3.5 0.8B (fallback), Gemma 4 E2B (parameter count ambiguous — verify). Avoid Llama 3.2 3B (licence/AUP likely restricts military use); Granite 4.1 3B and SmolLM3-3B exceed 3 B; Qwen2.5-3B is research-only. Details, fine-tuning method and acceptance gates: `docs/AI_TRAINING_PLAN.md`.
+
+## Evaluation
+`python -m ai.evaluate --kb <kb> [--llama URL --model-name N --params-b 2]` — hard gates (must be 100 %): guardrail pass, citation validity, no clearance wording, refusal behaviour. Informational: model-used rate, fallback rate, latency. Currently run only on the extractive fallback with the synthetic KB (all gates pass). **Never run with a real model.**
+
+## Deployment
+`deploy/systemd/aeropulse-ai.service` and `aeropulse-llama.service` (MemoryMax, CPUQuota, Nice so the AI cannot starve the radar). Untested on a Pi.
+
+## Suggested additional purposes (not built — for your decision)
+1. **Shift-handover briefing** from the Intelligence layer's session summary (facts only). 2. **Post-event explanation / debrief**: replay an incident and explain the sequence with evidence. 3. **Drone pre-flight and inspection checklist assistant** (operator-confirmed steps, never automatic sign-off). 4. **Data-quality and spoofing explainer**: why a track was flagged (position jump, impossible speed, squawk anomalies). 5. **Plain-language weather summaries** from supplied METAR/AWOS data only. 6. **Trainee coaching in simulation mode** (clearly labelled SIM). 7. **Regulatory Q&A** strictly from the verified KB, with citation or refusal. 8. **Maintenance advisor**: component health trends → "inspect X" suggestions. 9. **Multilingual output** (Hausa, Yoruba, Igbo, French) — accuracy and safety risks; needs native-speaker review before use. 10. **Voice query** (offline speech-to-text) — not before the text path is proven.
+
+## Honest status
+Built and tested: guardrails (Py+Rust), retrieval, governor, advisor, alerts, speech interface, help assistant, service, host client, UI panel, ingestion, evaluation harness. **Not done:** any run with a real model; any Pi 5 benchmark; real knowledge-base content; LoRA fine-tune; speech engine verified on the Pi (espeak-ng/Piper presence is detected, not tested here); operational validation by qualified ATC staff.

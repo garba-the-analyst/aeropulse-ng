@@ -6,6 +6,13 @@ and `python-sidecar/pyproject.toml`; run `bash scripts/check-versions.sh` before
 
 ## [Unreleased]
 
+### Added (Intelligence + AI layers build-out)
+- **Intelligence**: daily chained seals (optional HMAC), verifiable usage log, pattern analysis (hardware-only by default), self-contained HTML report with inline SVG, troubleshooting incident bundles, CLI (`python -m intelligence`). Fixed: overnight re-appearance of an airframe was counted as a day-long coverage gap.
+- **AI**: help assistant (`/ask`), alert manager (de-dup, escalation, speech budget), speech backends (espeak-ng/Piper command or silent), new situation kinds (drone_fault, positioning_fault, data_quality, integrity_failure), KB ingestion with mandatory provenance, product-docs KB, evaluation harness with hard gates.
+- **Host**: Rust `AiClient` (loopback std-only HTTP on a worker thread, host-side guardrail re-validation, rate limits, journalling), IPC `get_ai_overview` / `ai_ask` / `ai_alerts` / `ai_acknowledge` / `log_operator_action`, session start/stop events, UI "AI Advisor" panel.
+- Docs: AI_LAYER, INTELLIGENCE_LAYER, AI_TRAINING_PLAN; systemd unit templates in `deploy/systemd/`.
+- Not done: any run with a real model or on a Pi 5; real KB content; LoRA fine-tune.
+
 ### Added (architecture staging — scaffolds are labelled as such; see docs/)
 - **Layer framework** (`src-tauri/src/layers/`): five layers + platform, health registry (critical vs non-critical, heartbeat deadlines, scaffolds never look healthy), SHA-256 file-integrity manifests, IPC `get_layer_health`.
 - **Intelligence layer**: hash-chained, segmented, tamper-evident NDJSON journal with provenance on every record; analytics; Python verifier + DuckDB/Parquet export (hardware-only by default, exports marked so the Recorded feed refuses them).

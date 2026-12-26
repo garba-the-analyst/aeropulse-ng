@@ -1,0 +1,24 @@
+# AeroPulse AI advisory service (loopback only). Put secrets in /etc/aeropulse/ai.env (mode 600), never in this file:
+#   AEROPULSE_AI_TOKEN=...   AEROPULSE_KB_KEY=...
+[Unit]
+Description=AeroPulse AI advisory service
+After=aeropulse-llama.service
+
+[Service]
+User=aeropulse
+WorkingDirectory=/opt/aeropulse/python-sidecar
+EnvironmentFile=/etc/aeropulse/ai.env
+ExecStart=/usr/bin/python3 -m ai.service --kb /opt/aeropulse/kb --port 8765 --llama http://127.0.0.1:8081 --model-name qwen3.5-2b --params-b 2
+MemoryMax=512M
+CPUQuota=100%
+Nice=10
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadOnlyPaths=/opt/aeropulse/kb
+
+[Install]
+WantedBy=multi-user.target

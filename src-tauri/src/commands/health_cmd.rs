@@ -20,7 +20,7 @@ pub struct HealthReport {
 }
 
 #[tauri::command]
-pub fn get_layer_health(health: State<'_, SharedHealth>, pos: State<'_, SharedPositioning>) -> Result<HealthReport, String> {
+pub fn get_layer_health(health: State<'_, SharedHealth>, pos: State<'_, SharedPositioning>, ai: State<'_, crate::commands::ai_cmd::AiHandle>, sources: State<'_, crate::hardware::source_manager::SharedSourceManager>) -> Result<HealthReport, String> {
     let now = now_ms();
     let comps = pos.lock().map_err(|e| e.to_string())?.health(now);
     let mut r = health.lock().map_err(|e| e.to_string())?;
@@ -29,5 +29,9 @@ pub fn get_layer_health(health: State<'_, SharedHealth>, pos: State<'_, SharedPo
     }
     let layers = r.evaluate(now);
     let events = r.drain_events();
+    drop(r);
+    if let Some(c) = ai.0.as_ref() {
+        c.observe_health(&events, crate::hardware::source_manager::lock(&sources).active(), now);
+    }
     Ok(HealthReport { layers, events })
 }

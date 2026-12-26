@@ -119,6 +119,37 @@ impl Recorder {
         (self.written - before) as usize
     }
 
+    /// Journals an accepted advisory (what the AI said, on which facts, with which evidence ids).
+    pub fn record_advisory(&mut self, now_ms: u64, source: FeedSource, req: &crate::layers::ai::AdvisoryRequest, adv: &crate::layers::ai::Advisory) {
+        self.put(Event::simple(now_ms, EventKind::Advisory, source, json!({
+            "request_id": req.id, "kind": req.kind, "subject": req.subject, "facts": req.facts,
+            "advisory_id": adv.id, "severity": adv.severity, "headline": adv.headline, "rationale": adv.rationale,
+            "actions": adv.suggested_actions, "citations": adv.citations, "confidence": adv.confidence,
+            "mode": adv.mode, "model": adv.model, "facts_only": adv.facts_only,
+        })));
+    }
+
+    /// Journals an operator action (acknowledgement, override, configuration change). Actor is mandatory.
+    pub fn record_operator_action(&mut self, now_ms: u64, source: FeedSource, actor: &str, action: &str, detail: &str) -> Result<(), String> {
+        if actor.trim().is_empty() || action.trim().is_empty() {
+            return Err("actor and action are required".into());
+        }
+        if self.journal.is_none() {
+            return Err("recording is disabled; the action was not logged".into());
+        }
+        let before = self.failures;
+        self.put(Event::simple(now_ms, EventKind::OperatorAction, source, json!({
+            "actor": actor.chars().take(64).collect::<String>(), "action": action.chars().take(64).collect::<String>(),
+            "detail": detail.chars().take(300).collect::<String>(),
+        })));
+        if self.failures > before { Err("journal write failed; the action was not logged".into()) } else { Ok(()) }
+    }
+
+    /// Records a session/system event (session_start, session_stop, config_change ...).
+    pub fn record_system_event(&mut self, now_ms: u64, source: FeedSource, event: &str, detail: &str) {
+        self.put(Event::simple(now_ms, EventKind::System, source, json!({"event": event, "detail": detail.chars().take(200).collect::<String>()})));
+    }
+
     /// Disk budget for sealed journal segments (oldest removed first; the chain stays verifiable).
     pub const DISK_BUDGET_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 
@@ -255,6 +286,22 @@ mod tests {
         let f = std::env::temp_dir().join(format!("ap-bridge-file-{}", std::process::id()));
         std::fs::write(&f, b"x").unwrap();
         assert_eq!(Recorder::open(Some(f.join("sub"))).health().0, Health::Failed);
+    }
+
+    #[test]
+    fn operator_actions_require_actor_and_a_working_journal() {
+        let d = tmp("op");
+        let mut r = Recorder::open(Some(d.clone()));
+        assert!(r.record_operator_action(1_000, FeedSource::Hardware, "", "alert_acknowledge", "k").is_err());
+        assert!(r.record_operator_action(1_000, FeedSource::Hardware, "ATCO-1", "alert_acknowledge", "stca:1").is_ok());
+        r.record_system_event(2_000, FeedSource::Internal, "session_start", "t");
+        r.flush();
+        let recs = read_all(&d).unwrap();
+        assert_eq!(recs.iter().filter(|x| x.k == "op" && x.d["actor"] == "ATCO-1").count(), 1);
+        assert!(recs.iter().any(|x| x.k == "sys" && x.d["event"] == "session_start"));
+        assert!(verify_dir(&d).unwrap().ok);
+        let mut off = Recorder::open(None);
+        assert!(off.record_operator_action(1, FeedSource::Hardware, "a", "b", "c").is_err(), "an unloggable action must be reported, not silently accepted");
     }
 
     #[test]

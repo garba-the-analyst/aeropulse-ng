@@ -33,6 +33,10 @@ pub enum SituationKind {
     DroneFinding,
     TrafficLoad,
     SystemFault,
+    DroneFault,
+    PositioningFault,
+    DataQuality,
+    IntegrityFailure,
 }
 
 /// Facts come from the deterministic engine, never from the model.
@@ -42,6 +46,9 @@ pub struct AdvisoryRequest {
     pub kind: SituationKind,
     pub facts: BTreeMap<String, String>,
     pub max_tokens: u32,
+    /// Groups repeats of one situation for alert de-duplication (e.g. `drone:rwy1`). Empty = per request.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub subject: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -54,6 +61,17 @@ pub enum AiMode {
     /// No generation: retrieval-only answers (quotes + citations).
     Extractive,
     Off,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Evidence {
+    pub doc_id: String,
+    pub passage_id: String,
+    pub quote: String,
+    #[serde(default)]
+    pub version: String,
+    #[serde(default)]
+    pub authority: u8,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -86,6 +104,9 @@ pub struct Advisory {
     /// True when the advice states only what the engine facts say (no regulation claim).
     #[serde(default)]
     pub facts_only: bool,
+    /// Verbatim knowledge-base quotes behind each citation (attached by the AI service from the KB).
+    #[serde(default)]
+    pub evidence: Vec<Evidence>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -210,6 +231,11 @@ pub struct AiServiceStatus {
     pub model_loaded: bool,
     pub kb_passages: u64,
     pub kb_verified: bool,
+    /// True when the loaded KB is marked synthetic test material (must never be used operationally).
+    #[serde(default)]
+    pub kb_synthetic: bool,
+    #[serde(default)]
+    pub kb_error: Option<String>,
     pub retrieval_selftest_pass: Option<bool>,
     pub mem_used_mb: f32,
     pub mem_limit_mb: f32,
@@ -234,7 +260,16 @@ pub fn status_to_component_health(s: &AiServiceStatus) -> Vec<(&'static str, Hea
         (Health::Ok, format!("{} loaded", s.model_name))
     };
     v.push(("model", model.0, model.1));
-    v.push(("knowledge_base", if s.kb_passages > 0 && s.kb_verified { Health::Ok } else if s.kb_passages > 0 { Health::Degraded } else { Health::Failed }, format!("{} passages, verified={}", s.kb_passages, s.kb_verified)));
+    let kb = if s.kb_passages == 0 || s.kb_error.is_some() && !s.kb_verified {
+        (Health::Failed, format!("knowledge base unavailable: {}", s.kb_error.clone().unwrap_or_else(|| "empty".into())))
+    } else if s.kb_synthetic {
+        (Health::Degraded, format!("{} passages, SYNTHETIC test knowledge base (not for operations)", s.kb_passages))
+    } else if s.kb_verified {
+        (Health::Ok, format!("{} passages, verified", s.kb_passages))
+    } else {
+        (Health::Degraded, format!("{} passages, not verified", s.kb_passages))
+    };
+    v.push(("knowledge_base", kb.0, kb.1));
     v.push(("retrieval", match s.retrieval_selftest_pass { Some(true) => Health::Ok, Some(false) => Health::Failed, None => Health::Unknown }, "golden-query self-test".into()));
     let pressure = s.mem_limit_mb > 0.0 && s.mem_used_mb / s.mem_limit_mb > 0.9;
     let hot = s.cpu_temp_c.map(|t| t > 80.0).unwrap_or(false);
@@ -256,7 +291,7 @@ mod tests {
             rationale: "Horizontal separation 5.2 km with 400 ft vertical difference; check the applicable minima.".into(),
             suggested_actions: vec!["Consider contacting both aircraft to confirm intentions".into()],
             citations: vec![Citation { doc_id: "sop-sep".into(), passage_id: "p3".into() }],
-            confidence: 0.8, mode: AiMode::Full, model: "test".into(), generated_ms: 0, facts_only: false,
+            confidence: 0.8, mode: AiMode::Full, model: "test".into(), generated_ms: 0, facts_only: false, evidence: vec![],
         }
     }
     fn known(c: &Citation) -> bool { c.doc_id == "sop-sep" }

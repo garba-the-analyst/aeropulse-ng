@@ -1,0 +1,10 @@
+# Daily sealing of the journal (run by aeropulse-seal.timer). Anchor the printed head hash off-box.
+[Unit]
+Description=AeroPulse daily journal seal
+
+[Service]
+Type=oneshot
+User=aeropulse
+WorkingDirectory=/opt/aeropulse/python-sidecar
+EnvironmentFile=-/etc/aeropulse/seal.env
+ExecStart=/usr/bin/python3 -m intelligence seal /var/lib/aeropulse/journal

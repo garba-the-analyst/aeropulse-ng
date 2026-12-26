@@ -1,0 +1,90 @@
+{
+  "format": 1,
+  "name": "synthetic-sample-kb",
+  "documents": [
+    {
+      "id": "SYN-SEP",
+      "title": "Synthetic separation note",
+      "file": "SYN-SEP.md",
+      "authority": 2,
+      "version": "synthetic-1",
+      "sha256": "016cad1537c08f976dccd6dd4873ae3426d9c29cea4ce37d3114e270da6e001f",
+      "synthetic": true
+    },
+    {
+      "id": "SYN-RWY",
+      "title": "Synthetic runway note",
+      "file": "SYN-RWY.md",
+      "authority": 2,
+      "version": "synthetic-1",
+      "sha256": "ce5b73c35ad2ac60e6897e5a2fccdabb7fe67d5eca1db9f76fe44ee7bd7f9613",
+      "synthetic": true
+    },
+    {
+      "id": "SYN-WX",
+      "title": "Synthetic weather note",
+      "file": "SYN-WX.md",
+      "authority": 2,
+      "version": "synthetic-1",
+      "sha256": "a8760471b59d5e29d4b1dfd0954b7c6a61dd18b61e2ef6767762a14da91ce24a",
+      "synthetic": true
+    },
+    {
+      "id": "SYN-EMG",
+      "title": "Synthetic emergency note",
+      "file": "SYN-EMG.md",
+      "authority": 2,
+      "version": "synthetic-1",
+      "sha256": "ade8a0325db62bb57668ced09fba2e71a43d550d25bae81666dccbd7e46a5278",
+      "synthetic": true
+    },
+    {
+      "id": "SYN-SYS",
+      "title": "Synthetic system note",
+      "file": "SYN-SYS.md",
+      "authority": 2,
+      "version": "synthetic-1",
+      "sha256": "551a4eb097697470d2751eab8c839e096f38ac126c5fb0d9f2138aa64923e239",
+      "synthetic": true
+    },
+    {
+      "id": "SYN-DRN",
+      "title": "Synthetic drone note",
+      "file": "SYN-DRN.md",
+      "authority": 2,
+      "version": "synthetic-1",
+      "sha256": "79c0a89fd55bc3a60dfe96157d120e60bfe83a3484f6990d02195954d8babde2",
+      "synthetic": true
+    }
+  ],
+  "golden": [
+    {
+      "query": "conflict separation alert",
+      "expect_doc": "SYN-SEP"
+    },
+    {
+      "query": "runway inspection findings",
+      "expect_doc": "SYN-RWY"
+    },
+    {
+      "query": "drone inspection finding",
+      "expect_doc": "SYN-DRN"
+    },
+    {
+      "query": "weather change",
+      "expect_doc": "SYN-WX"
+    },
+    {
+      "query": "emergency squawk distress",
+      "expect_doc": "SYN-EMG"
+    },
+    {
+      "query": "system fault failure",
+      "expect_doc": "SYN-SYS"
+    },
+    {
+      "query": "banana smoothie recipe",
+      "expect_doc": null
+    }
+  ]
+}
