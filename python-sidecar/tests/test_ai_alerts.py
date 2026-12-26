@@ -7,7 +7,9 @@ from ai.alerts import AlertManager, speech_text
 from ai.service import AiService, serve
 from ai.speech import NullSpeech, clean
 
-KB = "ai/kb_sample"
+from pathlib import Path
+
+KB = str(Path(__file__).resolve().parents[1] / "ai" / "kb_sample")
 
 
 class Clock:

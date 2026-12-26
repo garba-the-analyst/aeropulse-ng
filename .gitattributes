@@ -1,0 +1,6 @@
+# Keep text documents byte-stable across platforms (KB hashes, journal fixtures)
+*.md text eol=lf
+*.txt text eol=lf
+*.json text eol=lf
+*.ndjson text eol=lf
+python-sidecar/tests/fixtures/** -text

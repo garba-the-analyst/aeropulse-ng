@@ -43,12 +43,16 @@ class LoadedKb:
     unlisted_files: list[str] = field(default_factory=list)
 
 
+TEXT_SUFFIXES = {".md", ".txt"}
+
+
 def sha256_file(path: Path) -> str:
-    h = hashlib.sha256()
-    with open(path, "rb") as f:
-        for chunk in iter(lambda: f.read(65536), b""):
-            h.update(chunk)
-    return h.hexdigest()
+    """SHA-256 of a KB document. Text documents are hashed with CRLF folded to LF, so a Windows checkout
+    (git autocrlf) of the same document verifies. Any other change to the bytes still changes the hash."""
+    data = Path(path).read_bytes()
+    if Path(path).suffix.lower() in TEXT_SUFFIXES:
+        data = data.replace(b"\r\n", b"\n")
+    return hashlib.sha256(data).hexdigest()
 
 
 def seal_manifest(directory: str | Path, key: bytes | None = None) -> None:

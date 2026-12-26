@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 
 import pytest
 
@@ -50,4 +51,21 @@ def test_product_kb(tmp_path):
 
 def test_evaluation_harness_gates_pass_on_extractive_fallback():
     from ai import evaluate
-    assert evaluate.main(["--kb", "ai/kb_sample"]) == 0
+    assert evaluate.main(["--kb", str(Path(__file__).resolve().parents[1] / "ai" / "kb_sample")]) == 0
+
+
+def test_kb_hash_is_line_ending_safe_but_detects_real_changes(tmp_path):
+    f = tmp_path / "a.md"
+    f.write_bytes(b"line one\nline two\n")
+    h = kb_loader.sha256_file(f)
+    f.write_bytes(b"line one\r\nline two\r\n")  # what a Windows checkout does
+    assert kb_loader.sha256_file(f) == h
+    f.write_bytes(b"line one\nline TWO\n")
+    assert kb_loader.sha256_file(f) != h
+
+
+def test_governor_sample_works_without_getloadavg(monkeypatch):
+    import os
+    from ai import governor
+    monkeypatch.delattr(os, "getloadavg", raising=False)
+    assert governor.read_sample().load_1m_per_core == 0.0

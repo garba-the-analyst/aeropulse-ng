@@ -37,7 +37,7 @@ def read_sample() -> Sample:
     try:
         import os
         load = os.getloadavg()[0] / (os.cpu_count() or 1)
-    except OSError:
+    except (OSError, AttributeError):  # AttributeError: Windows has no os.getloadavg (load/memory are then "unknown")
         load = 0.0
     return Sample(mem, temp, load)
 
