@@ -1,0 +1,12 @@
+{
+  "_comment": "Pinned model files for the AeroPulse AI layer. sha256 is filled in by scripts/setup_ai_models.sh on first download (trust-on-first-use) and then enforced; compare it with the SHA256 shown on the Hugging Face file page before first use. Licence: Apache-2.0 (Qwen team, Alibaba Cloud); GGUF conversion by Unsloth.",
+  "primary": {
+    "name": "qwen3.5-2b-q4_k_m", "params_b": 2.0, "file": "Qwen3.5-2B-Q4_K_M.gguf",
+    "url": "https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/resolve/main/Qwen3.5-2B-Q4_K_M.gguf", "sha256": ""
+  },
+  "fallback": {
+    "name": "qwen3.5-0.8b-q4_k_m", "params_b": 0.8, "file": "Qwen3.5-0.8B-Q4_K_M.gguf",
+    "url": "https://huggingface.co/unsloth/Qwen3.5-0.8B-GGUF/resolve/main/Qwen3.5-0.8B-Q4_K_M.gguf", "sha256": ""
+  },
+  "serve": {"ctx": 2048, "threads": 3, "port": 8081, "chat_format": "chatml-nothink", "temperature": 0.1, "top_k": 20, "top_p": 0.8}
+}

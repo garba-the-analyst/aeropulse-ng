@@ -23,12 +23,27 @@ class LlamaServerBackend:
         "required": ["headline", "rationale", "suggested_actions", "citations", "confidence"],
     }
 
-    def __init__(self, base_url: str = "http://127.0.0.1:8081", timeout_s: float = 60.0):
-        self.base, self.timeout = base_url.rstrip("/"), timeout_s
+    SYSTEM = ("You are a cautious aviation systems assistant. You advise only and never give clearances or instructions. "
+              "Reply with the requested JSON and nothing else.")
+
+    def __init__(self, base_url: str = "http://127.0.0.1:8081", timeout_s: float = 60.0, chat_format: str = "chatml-nothink"):
+        if chat_format not in ("raw", "chatml-nothink"):
+            raise ValueError("chat_format must be 'raw' or 'chatml-nothink'")
+        self.base, self.timeout, self.chat_format = base_url.rstrip("/"), timeout_s, chat_format
         self.last_timings: dict = {}
 
+    def wrap(self, prompt: str) -> str:
+        """Qwen3.5 non-thinking mode: ChatML with an empty think block, so no tokens are spent on reasoning.
+        (The JSON-schema grammar already makes free-form reasoning text impossible; this also stops the model
+        from trying, which is where latency is lost on a Pi.)"""
+        if self.chat_format == "raw":
+            return prompt
+        return (f"<|im_start|>system\n{self.SYSTEM}<|im_end|>\n<|im_start|>user\n{prompt}<|im_end|>\n"
+                "<|im_start|>assistant\n<think>\n\n</think>\n\n")
+
     def complete(self, prompt: str, max_tokens: int) -> dict:
-        body = json.dumps({"prompt": prompt, "n_predict": max_tokens, "temperature": 0.1, "json_schema": self.SCHEMA, "cache_prompt": True}).encode()
+        body = json.dumps({"prompt": self.wrap(prompt), "n_predict": max_tokens, "temperature": 0.1, "top_k": 20, "top_p": 0.8,
+                           "json_schema": self.SCHEMA, "cache_prompt": True, "stop": ["<|im_end|>"]}).encode()
         req = urllib.request.Request(self.base + "/completion", body, {"Content-Type": "application/json"})
         with urllib.request.urlopen(req, timeout=self.timeout) as r:
             data = json.loads(r.read())

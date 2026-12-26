@@ -57,7 +57,7 @@ def _mem_limit_mb() -> float:
 
 
 class AiService:
-    def __init__(self, kb_dir: str | None, llama_url: str | None = None, model_name: str = "none", params_b: float = 0.0, speech=None):
+    def __init__(self, kb_dir: str | None, llama_url: str | None = None, model_name: str = "none", params_b: float = 0.0, speech=None, chat_format: str = "chatml-nothink"):
         self.kb_error: str | None = None
         self.synthetic = False
         self.golden: list[dict] = []
@@ -71,7 +71,7 @@ class AiService:
         else:
             self.kb_error = "no knowledge base configured"
         self.llama_url = llama_url
-        self.backend = LlamaServerBackend(llama_url) if llama_url else None
+        self.backend = LlamaServerBackend(llama_url, chat_format=chat_format) if llama_url else None
         self.advisor = Advisor(self.kb, generate=self.backend, model_name=model_name, model_params_b=params_b)
         self.model_name, self.params_b = model_name, params_b
         self.lock = threading.Lock()
@@ -201,8 +201,9 @@ def main() -> None:
     ap.add_argument("--llama", default=None)
     ap.add_argument("--model-name", default="none")
     ap.add_argument("--params-b", type=float, default=0.0)
+    ap.add_argument("--chat-format", default="chatml-nothink", choices=["raw", "chatml-nothink"])
     a = ap.parse_args()
-    svc = AiService(a.kb, a.llama, a.model_name, a.params_b)
+    svc = AiService(a.kb, a.llama, a.model_name, a.params_b, chat_format=a.chat_format)
     srv = serve(svc, a.port, token=os.environ.get("AEROPULSE_AI_TOKEN"))
     print(f"AI service on 127.0.0.1:{a.port} kb_error={svc.kb_error}", flush=True)
     srv.serve_forever()

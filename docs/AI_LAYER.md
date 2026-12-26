@@ -33,6 +33,10 @@ Candidates ≤ 3 B with permissive licences: Qwen 3.5 2B (primary), Qwen 3.5 0.8
 ## Evaluation
 `python -m ai.evaluate --kb <kb> [--llama URL --model-name N --params-b 2]` — hard gates (must be 100 %): guardrail pass, citation validity, no clearance wording, refusal behaviour. Informational: model-used rate, fallback rate, latency. Currently run only on the extractive fallback with the synthetic KB (all gates pass). **Never run with a real model.**
 
+## Model settings (applied in code, never run with the real files)
+Pinned in `models/MODELS.json`: primary Qwen3.5-2B Q4_K_M, fallback Qwen3.5-0.8B Q4_K_M (both Apache-2.0, Unsloth GGUF). Serving: context 2048, 3 threads, one slot, loopback only. Backend: Qwen non-thinking ChatML (empty think block), JSON-schema-constrained output, temperature 0.1, top_k 20, top_p 0.8 (`--chat-format chatml-nothink`, default). The non-thinking prompt format follows Qwen3 convention and is **unverified for Qwen3.5** — `python -m ai.evaluate` will show it if it misbehaves; `--chat-format raw` is the escape hatch.
+`bash scripts/setup_ai_models.sh` downloads the files and pins their SHA-256 (compare with the Hugging Face page); `bash scripts/run_ai_stack.sh primary|fallback` starts llama-server and runs the benchmark and evaluation gates on the Pi.
+
 ## Deployment
 `deploy/systemd/aeropulse-ai.service` and `aeropulse-llama.service` (MemoryMax, CPUQuota, Nice so the AI cannot starve the radar). Untested on a Pi.
 

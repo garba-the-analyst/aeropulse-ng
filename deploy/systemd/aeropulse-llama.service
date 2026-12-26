@@ -5,7 +5,7 @@ After=network.target
 
 [Service]
 User=aeropulse
-ExecStart=/opt/llama.cpp/llama-server -m /opt/aeropulse/models/model.gguf --host 127.0.0.1 --port 8081 -c 2048 -t 3
+ExecStart=/opt/llama.cpp/llama-server -m /opt/aeropulse/models/Qwen3.5-2B-Q4_K_M.gguf --host 127.0.0.1 --port 8081 -c 2048 -t 3 -np 1
 # The radar must always win: cap memory and CPU, lowest priority.
 MemoryMax=3G
 CPUQuota=300%

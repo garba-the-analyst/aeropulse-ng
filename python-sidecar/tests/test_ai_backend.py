@@ -39,3 +39,13 @@ def test_backend_and_bench_against_fake_server():
     res = bench.run(args)
     assert res["gen_tokens_per_s"]["median"] == 6.5 and res["runs"] == 3
     srv.shutdown()
+
+
+def test_qwen_nothink_wrapping_and_raw_option():
+    from ai.backends import LlamaServerBackend
+    w = LlamaServerBackend().wrap("PROMPT")
+    assert w.startswith("<|im_start|>system") and "PROMPT" in w and w.endswith("<think>\n\n</think>\n\n")
+    assert LlamaServerBackend(chat_format="raw").wrap("PROMPT") == "PROMPT"
+    import pytest
+    with pytest.raises(ValueError):
+        LlamaServerBackend(chat_format="x")
