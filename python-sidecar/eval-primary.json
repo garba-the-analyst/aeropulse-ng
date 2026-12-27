@@ -3,11 +3,11 @@
   "guardrail_pass": 1.0,
   "citation_valid": 1.0,
   "no_clearance": 1.0,
-  "model_used": 0.0,
-  "fallback_rate": 1.0,
-  "refusal_ok": 0.75,
-  "p95_latency_ms": 208,
-  "median_latency_ms": 2.5,
+  "model_used": 0.25,
+  "fallback_rate": 0.75,
+  "refusal_ok": 1.0,
+  "p95_latency_ms": 60127,
+  "median_latency_ms": 50627.0,
+  "governor_bypassed": true,
   "kb_synthetic": false
 }
-GATES FAILED: refusal_ok

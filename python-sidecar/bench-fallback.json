@@ -3,19 +3,30 @@
   "params_b": 0.8,
   "runs": 10,
   "wall_s": {
-    "median": 0.0026284699997631833,
-    "min": 0.0014015909982845187,
-    "max": 0.11089010900104768
+    "median": 16.049436596000305,
+    "min": 11.277970932002063,
+    "max": 18.993046251001942
   },
-  "prompt_tokens_per_s": null,
-  "gen_tokens_per_s": null,
+  "prompt_tokens_per_s": {
+    "median": 19.29208800772099,
+    "min": 11.140602762312454,
+    "max": 49.830390899746725
+  },
+  "gen_tokens_per_s": {
+    "median": 9.882088861225952,
+    "min": 8.909530608944563,
+    "max": 10.585158413681018
+  },
   "modes": {
-    "extractive": 10
+    "full": 3,
+    "extractive": 7
   },
-  "model_output_accepted_pct": 0.0,
-  "server_peak_rss_mb": 828.0,
-  "temp_c_before": 57.0,
-  "temp_c_after": 57.0,
+  "model_output_accepted_pct": 30.0,
+  "server_peak_rss_mb": 902.76953125,
+  "temp_c_before": 66.0,
+  "temp_c_after": 67.0,
   "throttled": null,
-  "note": "Governor may force extractive mode under pressure; 'modes' shows what actually happened."
+  "governor_bypassed": true,
+  "governor_samples": [],
+  "note": "Governor may force extractive mode under pressure; 'modes' shows what actually happened. governor_samples shows what it saw."
 }
