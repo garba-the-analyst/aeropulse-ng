@@ -4,7 +4,7 @@
  * with document and version; degraded states and synthetic knowledge bases are shown as banners.
  */
 import { useState } from "react";
-import { aiBanners, askHelp, sortAdvisories, useAiOverview, type HelpAnswer } from "../../lib/ai";
+import { advisoryStageLabel, aiBanners, askHelp, sortAdvisories, useAiOverview, type HelpAnswer } from "../../lib/ai";
 
 const COLOUR = { info: "#6b7a8c", caution: "#c9a227", warning: "#d9534f" } as const;
 
@@ -32,7 +32,7 @@ export default function AdvisoryPanel() {
       {list.map((a) => (
         <article key={a.id} style={{ borderLeft: `4px solid ${COLOUR[a.severity]}`, paddingLeft: 8 }}>
           <strong>{a.headline}</strong>
-          <span style={{ opacity: 0.6 }}> {a.severity} · {a.mode} · confidence {(a.confidence * 100).toFixed(0)}%</span>
+          <span style={{ opacity: 0.6 }}> {a.severity} · {a.mode}{advisoryStageLabel(a) ? ` · ${advisoryStageLabel(a)}` : ""} · confidence {(a.confidence * 100).toFixed(0)}%</span>
           <div>{a.rationale}</div>
           {a.suggested_actions.length > 0 && <ul style={{ margin: "2px 0 2px 16px", padding: 0 }}>{a.suggested_actions.map((s) => <li key={s}>{s}</li>)}</ul>}
           {a.evidence.map((e) => (

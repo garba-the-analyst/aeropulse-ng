@@ -126,6 +126,7 @@ impl Recorder {
             "advisory_id": adv.id, "severity": adv.severity, "headline": adv.headline, "rationale": adv.rationale,
             "actions": adv.suggested_actions, "citations": adv.citations, "confidence": adv.confidence,
             "mode": adv.mode, "model": adv.model, "facts_only": adv.facts_only,
+            "stage": adv.stage, "upgrade_pending": adv.upgrade_pending,
         })));
     }
 

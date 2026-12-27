@@ -16,6 +16,18 @@ export interface Advisory {
   id: string; request_id: string; severity: Severity; headline: string; rationale: string;
   suggested_actions: string[]; citations: { doc_id: string; passage_id: string }[];
   confidence: number; mode: AiMode; model: string; generated_ms: number; facts_only: boolean; evidence: Evidence[];
+  /** Fast-path stage from newer services: "initial" | "upgraded" | "final"; absent from older ones. */
+  stage?: string;
+  /** True on a fast-path initial whose model-written upgrade is expected to replace it. */
+  upgrade_pending?: boolean;
+}
+
+/** Plain-language fast-path label for an advisory, or "" when it needs none. */
+export function advisoryStageLabel(a: Pick<Advisory, "stage" | "upgrade_pending">): string {
+  if (a.upgrade_pending) return "model upgrade pending";
+  if (a.stage === "upgraded") return "upgraded model version";
+  if (a.stage === "initial") return "initial fast version";
+  return "";
 }
 export interface AiStatus {
   online: boolean; mode: AiMode | null; model_name: string; model_params_b: number; model_loaded: boolean;

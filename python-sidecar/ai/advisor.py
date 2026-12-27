@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import json
 import re
+import threading
 import time
 from typing import Callable, Optional
 
@@ -110,6 +111,10 @@ class Advisor:
             raise ValueError(f"model is {model_params_b}B parameters; ceiling is {MAX_MODEL_PARAMS_B}B")
         self.kb, self.gov, self.generate, self.model_name, self.model_params_b = kb, governor or gov.Governor(), generate, model_name, model_params_b
         self.last_latency_ms: int | None = None
+        # Fast path: initials and background upgrades may run concurrently; governor updates
+        # and model calls are serialised here, retrieval stays lock-free (the KB locks itself).
+        self._gov_lock = threading.Lock()
+        self._gen_lock = threading.Lock()
 
     def _retrieve(self, kind: str, facts: dict[str, str]) -> list[Passage]:
         # Query = situation vocabulary + fact *names* (never fact values: callsigns and numbers only add noise
@@ -129,39 +134,16 @@ class Advisor:
         return {"headline": HEADLINE.get(req["kind"], "Advisory"), "rationale": rationale, "suggested_actions": actions,
                 "citations": cites, "evidence": _evidence(self.kb, ps[:2]), "confidence": 0.5 if ps else 0.2, "facts_only": not ps}
 
-    def advise(self, req: dict, sample: gov.Sample | None = None) -> dict:
-        t0 = time.perf_counter()
+    def _plan(self, req: dict, sample: gov.Sample | None = None):
         facts = sanitize_facts(req.get("facts", {}))
         kind = req["kind"]
-        mode = self.gov.update(sample or gov.read_sample())
+        with self._gov_lock:
+            mode = self.gov.update(sample or gov.read_sample())
         base = {"id": f"adv-{req['id']}", "request_id": req["id"], "severity": SEVERITY.get(kind, "info"),
                 "mode": mode, "model": self.model_name, "generated_ms": int(time.time() * 1000)}
-        if mode == gov.OFF:
-            return {**base, "headline": "AI advisory unavailable", "rationale": "System resources are reserved for the radar picture.",
-                    "suggested_actions": [], "citations": [], "evidence": [], "confidence": 0.0, "facts_only": True}
-        ps = self._retrieve(kind, facts)
-        adv = None
-        if mode in (gov.FULL, gov.REDUCED) and self.generate is not None:
-            try:
-                raw = json.loads(self.generate(_prompt(kind, facts, ps), int(req.get("max_tokens", 256))))
-                allowed_ids = {p.pid for p in ps}
-                chosen = [p for p in ps if p.pid in {str(c) for c in raw.get("citations", [])}]
-                if any(str(c) not in allowed_ids for c in raw.get("citations", [])):
-                    raise GuardrailViolation("model cited a passage it was not given")
-                cand = {"headline": str(raw["headline"])[:120], "rationale": str(raw["rationale"])[:600],
-                        "suggested_actions": [str(a)[:160] for a in raw.get("suggested_actions", [])][:4],
-                        "citations": [dict(zip(("doc_id", "passage_id"), split_pid(p.pid))) for p in chosen],
-                        "evidence": _evidence(self.kb, chosen),
-                        "confidence": max(0.0, min(1.0, float(raw.get("confidence", 0.5)))), "facts_only": not chosen}
-                validate(cand, facts, self.kb)
-                adv = cand
-            except (ValueError, KeyError, TypeError, AttributeError, GuardrailViolation, OSError):
-                adv = None  # model failure, bad JSON, timeout or violation -> deterministic fallback
-        if adv is None:
-            adv = self._extractive(req, facts, ps)
-            if mode in (gov.FULL, gov.REDUCED):
-                mode = gov.EXTRACTIVE
-                base["mode"] = mode
+        return facts, kind, mode, base
+
+    def _finish(self, kind: str, facts: dict, base: dict, adv: dict, t0: float) -> dict:
         try:
             validate(adv, facts, self.kb)
         except GuardrailViolation:
@@ -170,6 +152,60 @@ class Advisor:
                    "suggested_actions": [], "citations": [], "evidence": [], "confidence": 0.0, "facts_only": True}
         self.last_latency_ms = int((time.perf_counter() - t0) * 1000)
         return {**base, **adv}
+
+    def _model_candidate(self, kind: str, facts: dict, ps: list[Passage], max_tokens: int) -> dict | None:
+        with self._gen_lock:  # one generation at a time (the model server has a single slot)
+            return self._model_candidate_locked(kind, facts, ps, max_tokens)
+
+    def _model_candidate_locked(self, kind: str, facts: dict, ps: list[Passage], max_tokens: int) -> dict | None:
+        try:
+            raw = json.loads(self.generate(_prompt(kind, facts, ps), max_tokens))
+            allowed_ids = {p.pid for p in ps}
+            chosen = [p for p in ps if p.pid in {str(c) for c in raw.get("citations", [])}]
+            if any(str(c) not in allowed_ids for c in raw.get("citations", [])):
+                raise GuardrailViolation("model cited a passage it was not given")
+            cand = {"headline": str(raw["headline"])[:120], "rationale": str(raw["rationale"])[:600],
+                    "suggested_actions": [str(a)[:160] for a in raw.get("suggested_actions", [])][:4],
+                    "citations": [dict(zip(("doc_id", "passage_id"), split_pid(p.pid))) for p in chosen],
+                    "evidence": _evidence(self.kb, chosen),
+                    "confidence": max(0.0, min(1.0, float(raw.get("confidence", 0.5)))), "facts_only": not chosen}
+            validate(cand, facts, self.kb)
+            return cand
+        except (ValueError, KeyError, TypeError, AttributeError, GuardrailViolation, OSError):
+            return None  # model failure, bad JSON, timeout or violation -> deterministic fallback
+
+    def advise_initial(self, req: dict, sample: gov.Sample | None = None) -> dict:
+        """Fast path, first half: the deterministic advisory, immediately. Never calls the model."""
+        t0 = time.perf_counter()
+        facts, kind, mode, base = self._plan(req, sample)
+        base.update(stage="initial", upgrade_pending=False)
+        if mode == gov.OFF:
+            return self._finish(kind, facts, base, {"headline": "AI advisory unavailable", "rationale": "System resources are reserved for the radar picture.",
+                    "suggested_actions": [], "citations": [], "evidence": [], "confidence": 0.0, "facts_only": True}, t0)
+        ps = self._retrieve(kind, facts)
+        if mode in (gov.FULL, gov.REDUCED):
+            base["mode"] = gov.EXTRACTIVE
+            base["upgrade_pending"] = self.generate is not None
+        return self._finish(kind, facts, base, self._extractive(req, facts, ps), t0)
+
+    def advise_upgrade(self, req: dict, sample: gov.Sample | None = None) -> dict | None:
+        """Fast path, second half: the model-written version of the same request, or None to keep the initial."""
+        if self.generate is None:
+            return None
+        t0 = time.perf_counter()
+        facts, kind, mode, base = self._plan(req, sample)
+        base.update(stage="upgraded", upgrade_pending=False)
+        if mode not in (gov.FULL, gov.REDUCED):
+            return None
+        cand = self._model_candidate(kind, facts, self._retrieve(kind, facts), int(req.get("max_tokens", 256)))
+        return self._finish(kind, facts, base, cand, t0) if cand is not None else None
+
+    def advise(self, req: dict, sample: gov.Sample | None = None) -> dict:
+        initial = self.advise_initial(req, sample)
+        if initial["mode"] == gov.OFF or not initial.get("upgrade_pending"):
+            return {**initial, "stage": "final", "upgrade_pending": False}
+        up = self.advise_upgrade(req, sample)
+        return {**up, "stage": "final", "upgrade_pending": False} if up is not None else {**initial, "stage": "final", "upgrade_pending": False}
 
 
 def _prompt(kind: str, facts: dict[str, str], ps: list[Passage]) -> str:

@@ -11,7 +11,7 @@
 //! * Triggers are rate-limited so a faulty sensor cannot flood the service or the operator.
 //! * If the service is down nothing else changes: health shows it, the deterministic engine carries on.
 
-use std::collections::{BTreeMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::sync::mpsc::{self, RecvTimeoutError, SyncSender};
@@ -111,7 +111,7 @@ impl Triggers {
                 ("min_vertical_ft", format!("{:.0}", a.min_vertical_ft)),
                 ("time_to_closest_s", format!("{:.0}", a.time_to_closest_s)),
             ].into_iter().map(|(k, v)| (k.to_string(), v)).collect();
-            out.push(AdvisoryRequest { id: self.id("stca", now_ms), kind: SituationKind::Conflict, facts, max_tokens: 256, subject: format!("stca:{}", a.id) });
+            out.push(AdvisoryRequest { id: self.id("stca", now_ms), kind: SituationKind::Conflict, facts, max_tokens: 256, fast: true, subject: format!("stca:{}", a.id) });
         }
         for t in &snap.tracks {
             if EMERGENCY_SQUAWKS.contains(&t.squawk.as_str()) && !self.seen_emergency.contains(&t.icao24) {
@@ -121,7 +121,7 @@ impl Triggers {
                 self.seen_emergency.insert(t.icao24.clone());
                 let facts: BTreeMap<String, String> = [("aircraft", t.callsign.clone()), ("squawk", t.squawk.clone()), ("altitude_ft", format!("{:.0}", t.altitude_ft))]
                     .into_iter().map(|(k, v)| (k.to_string(), v)).collect();
-                out.push(AdvisoryRequest { id: self.id("emg", now_ms), kind: SituationKind::Emergency, facts, max_tokens: 256, subject: format!("emg:{}", t.icao24) });
+                out.push(AdvisoryRequest { id: self.id("emg", now_ms), kind: SituationKind::Emergency, facts, max_tokens: 256, fast: true, subject: format!("emg:{}", t.icao24) });
             }
         }
         // Bounded memory: forget alerts/aircraft no longer in the picture.
@@ -156,7 +156,7 @@ impl Triggers {
             let facts: BTreeMap<String, String> = [("layer", e.layer.label().to_string()), ("component", comp.clone()), ("detail", e.detail.chars().take(80).collect())]
                 .into_iter().map(|(k, v)| (k.to_string(), v)).collect();
             let subject = format!("health:{}:{}", e.layer.label(), comp).replace(' ', "_");
-            out.push(AdvisoryRequest { id: self.id("hlth", now_ms), kind, facts, max_tokens: 256, subject });
+            out.push(AdvisoryRequest { id: self.id("hlth", now_ms), kind, facts, max_tokens: 256, fast: true, subject });
         }
         out
     }
@@ -290,14 +290,24 @@ fn now_ms() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
 }
 
+/// Fast-path requests whose model upgrade has not arrived yet: request_id -> (request, source, since).
+type PendingUpgrades = HashMap<String, (AdvisoryRequest, FeedSource, Instant)>;
+
 fn worker(cfg: AiClientConfig, rx: mpsc::Receiver<(AdvisoryRequest, FeedSource)>, state: SharedAi, health: SharedHealth, recorder: SharedRecorder) {
     let mut last_status = Instant::now() - cfg.status_every;
+    let mut pending: PendingUpgrades = HashMap::new();
     loop {
         match rx.recv_timeout(Duration::from_secs(1)) {
-            Ok((req, src)) => handle(&cfg, &req, src, &state, &health, &recorder),
+            Ok((req, src)) => {
+                let upgrade_pending = handle(&cfg, &req, src, &state, &health, &recorder);
+                if upgrade_pending {
+                    pending.insert(req.id.clone(), (req, src, Instant::now()));
+                }
+            }
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => return,
         }
+        poll_upgrades(&cfg, &state, &health, &recorder, &mut pending);
         if last_status.elapsed() >= cfg.status_every {
             last_status = Instant::now();
             poll_status(&cfg, &state, &health);
@@ -305,7 +315,37 @@ fn worker(cfg: AiClientConfig, rx: mpsc::Receiver<(AdvisoryRequest, FeedSource)>
     }
 }
 
-fn handle(cfg: &AiClientConfig, req: &AdvisoryRequest, src: FeedSource, state: &SharedAi, health: &SharedHealth, recorder: &SharedRecorder) {
+fn note_rejected(state: &SharedAi, health: &SharedHealth, why: String) {
+    if let Ok(mut s) = state.lock() {
+        s.rejected += 1;
+        s.last_error = Some(format!("advisory rejected by host guardrails: {why}"));
+    }
+    if let Ok(mut h) = health.lock() {
+        let rejected = state.lock().map(|s| s.rejected).unwrap_or(0);
+        h.report(LayerId::Ai, "guardrails", Health::Degraded, format!("{rejected} advisories rejected by host guardrails"), now_ms());
+    }
+}
+
+/// Journals and stores an accepted advisory. An "upgraded" fast-path advisory replaces the
+/// initial one for the same request in place; anything else goes to the front of the list.
+fn store_advisory(state: &SharedAi, recorder: &SharedRecorder, src: FeedSource, req: &AdvisoryRequest, adv: Advisory) {
+    if let Ok(mut rec) = recorder.lock() {
+        rec.record_advisory(now_ms(), src, req, &adv);
+    }
+    if let Ok(mut s) = state.lock() {
+        let replaced = adv.stage == "upgraded" && s.advisories.iter_mut().find(|a| a.request_id == adv.request_id).map_or(false, |slot| {
+            *slot = adv.clone();
+            true
+        });
+        if !replaced {
+            s.advisories.push_front(adv);
+        }
+        s.advisories.truncate(KEEP_ADVISORIES);
+    }
+}
+
+/// Returns true when the stored advisory is a fast-path initial expecting a model upgrade.
+fn handle(cfg: &AiClientConfig, req: &AdvisoryRequest, src: FeedSource, state: &SharedAi, health: &SharedHealth, recorder: &SharedRecorder) -> bool {
     let fail = |msg: String| {
         if let Ok(mut s) = state.lock() {
             s.failures += 1;
@@ -314,40 +354,68 @@ fn handle(cfg: &AiClientConfig, req: &AdvisoryRequest, src: FeedSource, state: &
     };
     let body = match serde_json::to_string(req) {
         Ok(b) => b,
-        Err(e) => return fail(e.to_string()),
+        Err(e) => {
+            fail(e.to_string());
+            return false;
+        }
     };
     let (code, text) = match http_request(cfg, "POST", "/advise", Some(&body)) {
         Ok(r) => r,
-        Err(e) => return fail(e),
+        Err(e) => {
+            fail(e);
+            return false;
+        }
     };
     if code != 200 {
-        return fail(format!("service returned {code}"));
+        fail(format!("service returned {code}"));
+        return false;
     }
     let adv: Advisory = match serde_json::from_str(&text) {
         Ok(a) => a,
-        Err(e) => return fail(format!("bad advisory JSON: {e}")),
+        Err(e) => {
+            fail(format!("bad advisory JSON: {e}"));
+            return false;
+        }
     };
     let params = state.lock().ok().and_then(|s| s.status.as_ref().map(|st| st.model_params_b));
     if let Err(why) = check_advisory(&adv, req, params) {
-        if let Ok(mut s) = state.lock() {
-            s.rejected += 1;
-            s.last_error = Some(format!("advisory rejected by host guardrails: {why}"));
-        }
-        if let Ok(mut h) = health.lock() {
-            let rejected = state.lock().map(|s| s.rejected).unwrap_or(0);
-            h.report(LayerId::Ai, "guardrails", Health::Degraded, format!("{rejected} advisories rejected by host guardrails"), now_ms());
-        }
-        return;
+        note_rejected(state, health, why);
+        return false;
     }
-    if let Ok(mut rec) = recorder.lock() {
-        rec.record_advisory(now_ms(), src, req, &adv);
-    }
-    if let Ok(mut s) = state.lock() {
-        s.advisories.push_front(adv);
-        s.advisories.truncate(KEEP_ADVISORIES);
-    }
+    let upgrade_pending = adv.upgrade_pending;
+    store_advisory(state, recorder, src, req, adv);
     if let Ok(mut h) = health.lock() {
         h.report(LayerId::Ai, "guardrails", Health::Ok, "host guardrails passed", now_ms());
+    }
+    upgrade_pending
+}
+
+/// Collects completed fast-path upgrades from the service and replaces their initials.
+/// Upgrades for requests we no longer track (expired, or from before a restart) are dropped;
+/// the initial advisory stays on screen either way.
+fn poll_upgrades(cfg: &AiClientConfig, state: &SharedAi, health: &SharedHealth, recorder: &SharedRecorder, pending: &mut PendingUpgrades) {
+    pending.retain(|_, (_, _, since)| since.elapsed() < Duration::from_secs(120));
+    if pending.is_empty() {
+        return;
+    }
+    let Ok((code, text)) = http_request(cfg, "GET", "/upgrades", None) else { return };
+    if code != 200 {
+        return;
+    }
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) else { return };
+    let Some(list) = v.get("upgrades").and_then(|u| u.as_array()) else { return };
+    for item in list {
+        let Ok(adv) = serde_json::from_value::<Advisory>(item.clone()) else { continue };
+        let Some((req, src, _)) = pending.remove(&adv.request_id) else { continue };
+        let params = state.lock().ok().and_then(|s| s.status.as_ref().map(|st| st.model_params_b));
+        if let Err(why) = check_advisory(&adv, &req, params) {
+            note_rejected(state, health, why);
+            continue;
+        }
+        store_advisory(state, recorder, src, &req, adv);
+        if let Ok(mut h) = health.lock() {
+            h.report(LayerId::Ai, "guardrails", Health::Ok, "host guardrails passed", now_ms());
+        }
     }
 }
 
@@ -384,7 +452,7 @@ mod tests {
         STCAAlert { id: id.into(), icao_a: "a".into(), callsign_a: "NGA1".into(), icao_b: "b".into(), callsign_b: "NGA2".into(), min_horizontal_nm: 2.1, min_vertical_ft: 300.0, time_to_closest_s: 95.0, triggered_ms: 6_000 }
     }
     fn req() -> AdvisoryRequest {
-        AdvisoryRequest { id: "r1".into(), kind: SituationKind::Conflict, facts: [("min_horizontal_nm".to_string(), "2.1".to_string())].into(), max_tokens: 256, subject: String::new() }
+        AdvisoryRequest { id: "r1".into(), kind: SituationKind::Conflict, facts: [("min_horizontal_nm".to_string(), "2.1".to_string())].into(), max_tokens: 256, fast: false, subject: String::new() }
     }
     fn adv(rationale: &str, with_evidence: bool) -> Advisory {
         Advisory {
@@ -392,6 +460,7 @@ mod tests {
             rationale: rationale.into(), suggested_actions: vec!["Consider checking the picture".into()],
             citations: vec![Citation { doc_id: "SYN-SEP".into(), passage_id: "1".into() }], confidence: 0.5, mode: AiMode::Extractive, model: "none".into(), generated_ms: 0, facts_only: false,
             evidence: if with_evidence { vec![Evidence { doc_id: "SYN-SEP".into(), passage_id: "1".into(), quote: "q".into(), version: "1".into(), authority: 3 }] } else { vec![] },
+            stage: String::new(), upgrade_pending: false,
         }
     }
 
@@ -478,6 +547,31 @@ mod tests {
         let recs = crate::layers::intelligence::journal::read_all(&dir).unwrap();
         assert_eq!(recs.iter().filter(|r| r.k == "advisory").count(), 1, "only the accepted advisory is journalled");
         assert_eq!(recs[0].s, "hw");
+    }
+
+    #[test]
+    fn upgrade_replaces_initial_in_place() {
+        let state: SharedAi = Arc::new(Mutex::new(AiState::default()));
+        let health = crate::layers::bridge::new_shared_health();
+        let rec = crate::layers::bridge::new_shared_recorder(None);
+        let mut initial = adv("Horizontal separation 2.1 NM predicted.", true);
+        initial.stage = "initial".into();
+        initial.upgrade_pending = true;
+        state.lock().unwrap().advisories.push_front(initial);
+        let mut upgraded = adv("Consider reviewing the conflict picture; separation is 2.1 NM.", true);
+        upgraded.mode = AiMode::Full;
+        upgraded.stage = "upgraded".into();
+        let body = json!({ "upgrades": [upgraded] }).to_string();
+        let (addr, h) = fake_server(vec![(200, body)]);
+        let mut pending: PendingUpgrades = HashMap::new();
+        pending.insert("r1".into(), (req(), FeedSource::Hardware, Instant::now()));
+        poll_upgrades(&cfg(addr), &state, &health, &rec, &mut pending);
+        h.join().unwrap();
+        let s = state.lock().unwrap();
+        assert_eq!(s.advisories.len(), 1, "upgrade replaces, never duplicates");
+        assert_eq!(s.advisories[0].stage, "upgraded");
+        assert_eq!(s.advisories[0].mode, AiMode::Full);
+        assert!(pending.is_empty());
     }
 
     #[test]

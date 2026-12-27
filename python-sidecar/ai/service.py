@@ -3,7 +3,10 @@
     python -m ai.service --kb ai/kb_sample --port 8765 [--llama http://127.0.0.1:8081 --model-name X --params-b 2]
 
 Endpoints (JSON):  POST /advise   body = AdvisoryRequest      -> Advisory
+                   GET  /upgrades                              -> completed fast-path model upgrades (drained)
                    GET  /status                                -> AiServiceStatus
+Fast path: a request with "fast": true returns the deterministic (extractive) advisory immediately;
+the model version is generated in the background and collected by the host from GET /upgrades.
 Security: binds 127.0.0.1 only (refuses anything else); optional bearer token via AEROPULSE_AI_TOKEN;
 request bodies are size-limited and schema-checked; one generation at a time; no outbound network
 except the configured local llama.cpp server.
@@ -79,6 +82,8 @@ class AiService:
         self.alerts = AlertManager(self.speech)
         self._selftest = selftest.run(self.kb, self.golden) if self.golden and not self.kb_error else None
         self._backend_ok, self._backend_checked = False, 0.0
+        self._upgrades: dict[str, dict] = {}
+        self._upgrades_lock = threading.Lock()  # never held during generation: polling must not block on it
 
     def backend_alive(self) -> bool:
         if not self.llama_url:
@@ -102,11 +107,40 @@ class AiService:
                 "last_latency_ms": self.advisor.last_latency_ms}
 
     def advise(self, req: dict) -> dict:
+        if req.get("fast"):
+            return self.advise_fast(req)
         with self.lock:
             adv = self.advisor.advise(req)
         # Spoken/visual alerting is driven by the validated advisory only; subject groups repeats of one situation.
         self.alerts.submit(adv, subject=req.get("subject", "") or "")
         return adv
+
+    def advise_fast(self, req: dict) -> dict:
+        """Fast path: validated deterministic advisory now; model upgrade in the background, collected via take_upgrades()."""
+        with self.lock:
+            initial = self.advisor.advise_initial(req)
+        self.alerts.submit(initial, subject=req.get("subject", "") or "")
+        if initial.get("upgrade_pending"):
+            threading.Thread(target=self._run_upgrade, args=(req,), daemon=True, name="ai-upgrade").start()
+        return initial
+
+    def _run_upgrade(self, req: dict) -> None:
+        try:
+            # Not under self.lock: later fast initials must not wait behind this generation.
+            # The advisor serialises governor updates and model calls itself.
+            up = self.advisor.advise_upgrade(req)
+        except Exception as e:  # a background upgrade must never take the service down
+            print(f"fast-path upgrade failed for {req.get('id')}: {type(e).__name__}", flush=True)
+            return
+        if up is not None:  # no alerts.submit here: the initial already alerted; the upgrade only replaces the display text
+            with self._upgrades_lock:
+                self._upgrades[req["id"]] = up
+
+    def take_upgrades(self) -> list[dict]:
+        with self._upgrades_lock:
+            ups = list(self._upgrades.values())
+            self._upgrades.clear()
+            return ups
 
     def ask(self, question: str) -> dict:
         with self.lock:
@@ -129,7 +163,10 @@ def validate_request(obj) -> dict:
     subj = obj.get("subject", "")
     if not isinstance(subj, str) or len(subj) > 64 or not subj.replace("-", "").replace("_", "").replace(".", "").replace(":", "").isalnum() and subj:
         raise ValueError("subject must be up to 64 letters, digits or - _ . :")
-    return {"subject": subj, "id": obj["id"], "kind": obj["kind"], "facts": {k: str(v) for k, v in facts.items()}, "max_tokens": mt}
+    fast = obj.get("fast", False)
+    if not isinstance(fast, bool):
+        raise ValueError("fast must be a boolean")
+    return {"subject": subj, "id": obj["id"], "kind": obj["kind"], "facts": {k: str(v) for k, v in facts.items()}, "max_tokens": mt, "fast": fast}
 
 
 def make_handler(svc: AiService, token: str | None):
@@ -157,6 +194,8 @@ def make_handler(svc: AiService, token: str | None):
                 return self._send(200, svc.status())
             if self.path == "/alerts":
                 return self._send(200, {"alerts": svc.alerts.active(), "suppressed_speech": svc.alerts.suppressed_speech})
+            if self.path == "/upgrades":
+                return self._send(200, {"upgrades": svc.take_upgrades()})
             self._send(404, {"error": "not found"})
 
         def do_POST(self):

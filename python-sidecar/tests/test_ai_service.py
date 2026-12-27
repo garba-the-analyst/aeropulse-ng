@@ -109,7 +109,7 @@ def test_regulation_numbers_appear_only_in_evidence_not_in_advice():
 def test_request_schema_validation():
     ok = {"id": "a", "kind": "conflict", "facts": {"x": 1}, "max_tokens": 64}
     assert validate_request(ok)["facts"] == {"x": "1"}
-    for bad in ({**ok, "kind": "nuke"}, {**ok, "id": ""}, {**ok, "facts": {"x": [1]}}, {**ok, "max_tokens": 99999}, [], {**ok, "facts": {str(i): 1 for i in range(30)}}):
+    for bad in ({**ok, "kind": "nuke"}, {**ok, "id": ""}, {**ok, "facts": {"x": [1]}}, {**ok, "max_tokens": 99999}, {**ok, "fast": "yes"}, [], {**ok, "facts": {str(i): 1 for i in range(30)}}):
         with pytest.raises(ValueError):
             validate_request(bad)
 
@@ -141,6 +141,45 @@ def test_http_service_end_to_end_and_hardening():
         assert e.value.code == 413
     finally:
         srv.shutdown()
+
+
+def test_fast_path_advisor_initial_never_calls_model_and_upgrade_validates():
+    l = kb_loader.load(KB)
+    calls = []
+    def gen(p, n):
+        calls.append(1)
+        return json.dumps({"headline": "x", "rationale": "Minimum separation 2.1 nm.", "suggested_actions": [], "citations": ["SYN-SEP#1"], "confidence": 0.9})
+    adv = Advisor(l.kb, generate=gen, model_name="t", model_params_b=2)
+    req = {"id": "fp1", "kind": "conflict", "facts": {"min_separation_nm": "2.1"}}
+    initial = adv.advise_initial(req, CALM)
+    assert calls == [] and initial["stage"] == "initial" and initial["mode"] == "extractive" and initial["upgrade_pending"]
+    up = adv.advise_upgrade(req, CALM)
+    assert len(calls) == 1 and up["stage"] == "upgraded" and up["mode"] == "full" and up["request_id"] == "fp1"
+    bad = Advisor(l.kb, generate=lambda p, n: "{}", model_name="t", model_params_b=2)
+    assert bad.advise_upgrade(req, CALM) is None
+
+
+def test_fast_path_service_returns_initial_before_generation_finishes(monkeypatch):
+    monkeypatch.setattr(gov, "read_sample", lambda: CALM)
+    started, release = threading.Event(), threading.Event()
+    def gen(p, n):
+        started.set()
+        release.wait(10)
+        return json.dumps({"headline": "x", "rationale": "Minimum separation 2.1 nm.", "suggested_actions": [], "citations": ["SYN-SEP#1"], "confidence": 0.9})
+    svc = AiService(str(KB))
+    svc.advisor.generate = gen
+    req = {"id": "fp2", "kind": "conflict", "facts": {"min_separation_nm": "2.1"}, "max_tokens": 256, "subject": "", "fast": True}
+    initial = svc.advise(req)  # must return while the fake model is still blocked
+    assert initial["stage"] == "initial" and initial["upgrade_pending"] and started.wait(5)
+    release.set()
+    ups = []
+    for _ in range(50):
+        ups = svc.take_upgrades()
+        if ups:
+            break
+        threading.Event().wait(0.1)
+    assert len(ups) == 1 and ups[0]["stage"] == "upgraded" and ups[0]["mode"] == "full" and ups[0]["request_id"] == "fp2"
+    assert svc.take_upgrades() == []
 
 
 def test_service_refuses_non_loopback_and_enforces_token():

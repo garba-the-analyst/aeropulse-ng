@@ -46,6 +46,10 @@ pub struct AdvisoryRequest {
     pub kind: SituationKind,
     pub facts: BTreeMap<String, String>,
     pub max_tokens: u32,
+    /// Fast path: the service returns the deterministic advisory immediately and the model
+    /// version follows later (collected from `GET /upgrades`, replacing the initial in place).
+    #[serde(default)]
+    pub fast: bool,
     /// Groups repeats of one situation for alert de-duplication (e.g. `drone:rwy1`). Empty = per request.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub subject: String,
@@ -107,6 +111,13 @@ pub struct Advisory {
     /// Verbatim knowledge-base quotes behind each citation (attached by the AI service from the KB).
     #[serde(default)]
     pub evidence: Vec<Evidence>,
+    /// Fast-path stage: "initial" (deterministic, shown at once), "upgraded" (model version
+    /// replacing it), "final" (ordinary synchronous advisory), or "" from older services.
+    #[serde(default)]
+    pub stage: String,
+    /// True only on a fast-path initial whose model upgrade is expected.
+    #[serde(default)]
+    pub upgrade_pending: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -292,6 +303,7 @@ mod tests {
             suggested_actions: vec!["Consider contacting both aircraft to confirm intentions".into()],
             citations: vec![Citation { doc_id: "sop-sep".into(), passage_id: "p3".into() }],
             confidence: 0.8, mode: AiMode::Full, model: "test".into(), generated_ms: 0, facts_only: false, evidence: vec![],
+            stage: String::new(), upgrade_pending: false,
         }
     }
     fn known(c: &Citation) -> bool { c.doc_id == "sop-sep" }

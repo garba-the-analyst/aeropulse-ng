@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { aiBanners, sortAdvisories, type Advisory, type AiOverview } from "./ai";
+import { advisoryStageLabel, aiBanners, sortAdvisories, type Advisory, type AiOverview } from "./ai";
 
 const adv = (id: string, severity: Advisory["severity"], t: number): Advisory => ({
   id, request_id: id, severity, headline: id, rationale: "", suggested_actions: [], citations: [], confidence: 0.5,
@@ -12,6 +12,13 @@ describe("advisories", () => {
     const l = [adv("a", "info", 3), adv("b", "warning", 1), adv("c", "warning", 2), adv("d", "caution", 9)];
     expect(sortAdvisories(l).map((x) => x.id)).toEqual(["c", "b", "d", "a"]);
     expect(l[0].id).toBe("a");
+  });
+  it("labels fast-path stages", () => {
+    expect(advisoryStageLabel({ upgrade_pending: true, stage: "initial" })).toMatch(/pending/);
+    expect(advisoryStageLabel({ stage: "upgraded" })).toMatch(/upgraded/);
+    expect(advisoryStageLabel({ stage: "initial" })).toMatch(/initial/);
+    expect(advisoryStageLabel({ stage: "final" })).toBe("");
+    expect(advisoryStageLabel({})).toBe("");
   });
   it("banners: offline, synthetic KB, degraded modes, rejections", () => {
     expect(aiBanners(null)).toEqual([]);
