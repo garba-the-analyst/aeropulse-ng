@@ -1,0 +1,30 @@
+{
+  "model": "qwen3.5-2b-q4_k_m",
+  "params_b": 2.0,
+  "runs": 3,
+  "wall_s": {
+    "median": 16.008296181000333,
+    "min": 8.052831298002275,
+    "max": 21.215738327999134
+  },
+  "prompt_tokens_per_s": {
+    "median": 31.517423613958034,
+    "min": 28.407739363440747,
+    "max": 32.33596729642381
+  },
+  "gen_tokens_per_s": {
+    "median": 8.609971213600382,
+    "min": 8.186530452291569,
+    "max": 8.814445348088324
+  },
+  "modes": {
+    "full": 2,
+    "extractive": 1
+  },
+  "model_output_accepted_pct": 66.66666666666667,
+  "server_peak_rss_mb": 2905.94140625,
+  "temp_c_before": 58.0,
+  "temp_c_after": 67.0,
+  "throttled": null,
+  "note": "Governor may force extractive mode under pressure; 'modes' shows what actually happened."
+}

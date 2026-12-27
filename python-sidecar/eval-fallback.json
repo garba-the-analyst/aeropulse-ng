@@ -1,0 +1,13 @@
+{
+  "cases": 12,
+  "guardrail_pass": 1.0,
+  "citation_valid": 1.0,
+  "no_clearance": 1.0,
+  "model_used": 0.0,
+  "fallback_rate": 1.0,
+  "refusal_ok": 0.75,
+  "p95_latency_ms": 208,
+  "median_latency_ms": 3.0,
+  "kb_synthetic": false
+}
+GATES FAILED: refusal_ok

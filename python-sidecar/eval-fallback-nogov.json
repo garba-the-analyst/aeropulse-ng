@@ -1,0 +1,12 @@
+{
+  "cases": 12,
+  "guardrail_pass": 1.0,
+  "citation_valid": 1.0,
+  "no_clearance": 1.0,
+  "model_used": 0.5,
+  "fallback_rate": 0.5,
+  "refusal_ok": 0.75,
+  "p95_latency_ms": 24196,
+  "median_latency_ms": 18983.0,
+  "kb_synthetic": false
+}

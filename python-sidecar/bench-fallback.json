@@ -1,0 +1,21 @@
+{
+  "model": "qwen3.5-0.8b-q4_k_m",
+  "params_b": 0.8,
+  "runs": 10,
+  "wall_s": {
+    "median": 0.0026284699997631833,
+    "min": 0.0014015909982845187,
+    "max": 0.11089010900104768
+  },
+  "prompt_tokens_per_s": null,
+  "gen_tokens_per_s": null,
+  "modes": {
+    "extractive": 10
+  },
+  "model_output_accepted_pct": 0.0,
+  "server_peak_rss_mb": 828.0,
+  "temp_c_before": 57.0,
+  "temp_c_after": 57.0,
+  "throttled": null,
+  "note": "Governor may force extractive mode under pressure; 'modes' shows what actually happened."
+}
