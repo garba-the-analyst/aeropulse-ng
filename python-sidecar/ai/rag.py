@@ -15,6 +15,13 @@ import threading
 from dataclasses import dataclass
 from pathlib import Path
 
+_STOP = frozenset("""the and for are but not you your yours our ours his her its they them their what whats which who whom whose
+when where why how this that these those with without from into onto over under about above below after before
+again then than there here have has had having does did doing done can could should would will shall may might must
+was were been being is am any all some each every both few more most other such only own same too very just also
+get got give gave goes going let tell please want need like make made one two yesterday today tomorrow""".split())
+
+
 def _locked(fn):
     def w(self, *a, **k):
         with self.lock:
@@ -105,7 +112,7 @@ class KnowledgeBase:
 
     @_locked
     def search(self, query: str, k: int = 4, min_score: float = 0.0, min_terms: int = 2) -> list[Passage]:
-        words = [w for w in _WORD.findall(query.lower()) if len(w) > 2]
+        words = [w for w in _WORD.findall(query.lower()) if len(w) > 2 and w not in _STOP]
         if not words:
             return []
         match = " OR ".join(f'"{w}"' for w in dict.fromkeys(words))
@@ -118,8 +125,14 @@ class KnowledgeBase:
         # (stemmed loosely by prefix), otherwise it is a coincidental match and is dropped.
         need = min(min_terms, len(set(words)))
         def covered(p: Passage) -> int:
-            t = p.text.lower()
-            return sum(1 for w in set(words) if w[: max(4, len(w) - 2)] in t)
+            # Whole-word / word-prefix matching on tokens. (Plain substring matching let "the" and "won"
+            # match inside "other"/"known", so unrelated questions were answered from an unrelated passage.)
+            tokens = set(_WORD.findall(p.text.lower()))
+            n = 0
+            for w in set(words):
+                stem = w[: max(4, len(w) - 2)] if len(w) > 4 else w
+                n += any(t.startswith(stem) for t in tokens) if len(w) > 4 else (w in tokens)
+            return n
         hits = [h for h in hits if covered(h) >= need and h.score > min_score]
         hits.sort(key=lambda p: -p.score)
         return hits[:k]

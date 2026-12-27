@@ -69,3 +69,18 @@ def test_governor_sample_works_without_getloadavg(monkeypatch):
     from ai import governor
     monkeypatch.delattr(os, "getloadavg", raising=False)
     assert governor.read_sample().load_1m_per_core == 0.0
+
+
+def test_unrelated_questions_are_refused_on_a_realistic_kb(tmp_path):
+    """Regression: 'who won the football match yesterday' was answered from an unrelated passage because
+    stop words matched as substrings ('the' in 'other')."""
+    docs = tmp_path / "d"
+    docs.mkdir()
+    (docs / "A.md").write_text("# A\n\n" + "The other operator must not know whether the journal was verified. " * 8)
+    (docs / "B.md").write_text("# B\n\n" + "A match between the manifest hash and the file means the document is unchanged. " * 8)
+    out = tmp_path / "kb"
+    assert ingest.main(["product", str(docs), str(out), "--version", "1"]) == 0
+    kb = kb_loader.load(out).kb
+    for q in ("who won the football match yesterday", "what is the capital of france", "best pizza recipe in lagos"):
+        assert not assistant.ask(kb, q)["answered"], q
+    assert assistant.ask(kb, "was the journal verified by the operator")["answered"]

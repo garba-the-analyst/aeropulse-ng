@@ -20,6 +20,7 @@ import subprocess
 import time
 from pathlib import Path
 
+from . import governor as gov
 from .advisor import Advisor
 from .backends import LlamaServerBackend
 from .rag import KnowledgeBase
@@ -66,10 +67,15 @@ def run(args) -> dict:
     adv = Advisor(kb, generate=backend, model_name=args.model_name, model_params_b=args.params_b)
     rows, modes = [], {}
     t_before = _temp()
+    calm = gov.Sample(4000, None, 0.1) if getattr(args, "no_governor", False) else None
+    samples = []
     for i in range(args.runs):
+        if calm is None:
+            s0 = gov.read_sample()
+            samples.append({"mem_available_mb": round(s0.mem_available_mb), "temp_c": s0.temp_c, "load_1m_per_core": round(s0.load_1m_per_core, 2)})
         req = _REQS[i % len(_REQS)]
         t0 = time.perf_counter()
-        out = adv.advise(req)
+        out = adv.advise(req, calm)
         wall = time.perf_counter() - t0
         tm = backend.last_timings
         modes[out["mode"]] = modes.get(out["mode"], 0) + 1
@@ -82,7 +88,8 @@ def run(args) -> dict:
         "wall_s": col("wall_s"), "prompt_tokens_per_s": col("prompt_tps"), "gen_tokens_per_s": col("gen_tps"),
         "modes": modes, "model_output_accepted_pct": 100.0 * modes.get("full", 0) / max(1, args.runs),
         "server_peak_rss_mb": _server_hwm_mb(), "temp_c_before": t_before, "temp_c_after": _temp(), "throttled": _throttled(),
-        "note": "Governor may force extractive mode under pressure; 'modes' shows what actually happened.",
+        "governor_bypassed": calm is not None, "governor_samples": samples[:3],
+        "note": "Governor may force extractive mode under pressure; 'modes' shows what actually happened. governor_samples shows what it saw.",
     }
 
 
@@ -94,6 +101,7 @@ def main() -> None:
     ap.add_argument("--runs", type=int, default=10)
     ap.add_argument("--timeout", type=float, default=120.0)
     ap.add_argument("--out", default="bench.json")
+    ap.add_argument("--no-governor", action="store_true", help="bench the model even if the machine looks busy (development PCs)")
     a = ap.parse_args()
     res = run(a)
     Path(a.out).write_text(json.dumps(res, indent=2))
